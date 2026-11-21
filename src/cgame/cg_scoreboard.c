@@ -67,6 +67,11 @@ WM_DrawObjectives
 #define INFOTEXT_STARTX         8
 #define INFOTEXT_STARTY         146
 
+#define HEADER_HEIGHT 34
+#define TEAMS_HEADER_HEIGHT 21
+#define TEAMS_SUB_HEADER_HEIGHT 18
+#define MAX_SCORE_ROW_HEIGHT 16
+
 /**
  * @brief Draw a client country flag
  *
@@ -82,7 +87,7 @@ WM_DrawObjectives
  * @param[in] clientNum
  * @return
  */
-qboolean CG_DrawFlag(float x, float y, float fade, int clientNum)
+qboolean CG_DrawFlag(float x, float y, float size, float fade, int clientNum)
 {
 	int client_flag = Q_atoi(Info_ValueForKey(CG_ConfigString(clientNum + CS_PLAYERS), "u"));  // uci
 
@@ -99,12 +104,19 @@ qboolean CG_DrawFlag(float x, float y, float fade, int clientNum)
 
 		trap_R_SetColor(alpha);
 
-		CG_DrawPicST(x, y, 14, 14, x1 / all_flags, y1 / all_flags, x2 / all_flags, y2 / all_flags, cgs.media.countryFlags);
+		CG_DrawPicST(x, y, size, size, x1 / all_flags, y1 / all_flags, x2 / all_flags, y2 / all_flags, cgs.media.countryFlags);
 
 		trap_R_SetColor(NULL);
 		return qtrue;
 	}
 	return qfalse;
+}
+
+static int CG_ComputeScoreboardMaxRows(void)
+{
+	int maxRows = MAX(cg.teamPlayers[TEAM_AXIS], cg.teamPlayers[TEAM_ALLIES]);
+	maxRows += cg.teamPlayers[TEAM_SPECTATOR] ? cg.teamPlayers[TEAM_SPECTATOR] * 0.5 + 1 : 0;   // 1 extra row to seprate from other teams
+	return MAX(1, maxRows); // maxrows can be 0 if we haven't received team players
 }
 
 /**
@@ -143,19 +155,11 @@ int WM_DrawObjectives(int x, int y, int width, float fade)
 		float flagX1;
 		float flagX2;
 
-		if (cg.teamPlayers[TEAM_ALLIES] > 8 || cg.teamPlayers[TEAM_AXIS] > 8)
-		{
-			// teams might not be balanced, so pick the team with more players
-			currentRows = cg.teamPlayers[TEAM_ALLIES] > cg.teamPlayers[TEAM_AXIS] ? cg.teamPlayers[TEAM_ALLIES] : cg.teamPlayers[TEAM_AXIS];
+		// teams might not be balanced, so pick the team with more players
+		// only consider up to 22 players per team
+		currentRows = MIN(22, CG_ComputeScoreboardMaxRows());
 
-			// only consider up to 16 players per team
-			if (currentRows > 16)
-			{
-				currentRows = 16;
-			}
-		}
-
-		y += 16 * (baseRows - 1);
+		y += MAX_SCORE_ROW_HEIGHT * (baseRows - 1);
 
 		s   = CG_ConfigString(CS_MULTI_MAPWINNER);
 		buf = Info_ValueForKey(s, "w");
@@ -209,7 +213,7 @@ int WM_DrawObjectives(int x, int y, int width, float fade)
 			nameshader = &textAxis;
 		}
 
-		y += 16 * ((baseRows - 2) / 2);
+		y += MAX_SCORE_ROW_HEIGHT * ((baseRows - 2) / 2);
 
 		// If a team has more than 12 players, start scaling down flag sizes.
 		// Row height at this point is 12.
@@ -270,10 +274,10 @@ int WM_DrawObjectives(int x, int y, int width, float fade)
 
 		Vector4Copy(SB_bg, hcolor);
 		hcolor[3] *= fade;
-		CG_FillRect(x - 5, y - 2, width + 5, 34, hcolor);
+		CG_FillRect(x - 5, y - 2, width + 5, HEADER_HEIGHT, hcolor);
 		Vector4Copy(SB_border, hcolor);
 		hcolor[3] *= fade;
-		CG_DrawRect_FixedBorder(x - 5, y - 2, width + 5, 34, 1, hcolor);
+		CG_DrawRect_FixedBorder(x - 5, y - 2, width + 5, HEADER_HEIGHT, 1, hcolor);
 
 		Vector4Copy(SB_text, hcolor);
 		hcolor[3] *= fade;
@@ -537,14 +541,14 @@ static void WM_DrawClientScore_Highlight(int x, int y, int rowHeight, float fade
 	}
 }
 
-static qboolean WM_DrawClientScore_Flag(int x, int y, float fade, const clientInfo_t *ci, const score_t *score, int *maxchars)
+static qboolean WM_DrawClientScore_Flag(int x, int y, int size, float fade, const clientInfo_t *ci, const score_t *score)
 {
 	if (score->ping == -1 || score->ping == 999 || !cg_countryflags.integer)
 	{
 		return qfalse;
 	}
 
-	return CG_DrawFlag(x - 3, y - 11, fade, ci->clientNum);
+	return CG_DrawFlag(x - 3, y - (size / 1.33f), size, fade, ci->clientNum);
 }
 
 static qboolean WM_DrawClientScore_Authenticated(int x, int y, float fade, const clientInfo_t *ci)
@@ -720,7 +724,7 @@ static void WM_DrawClientScore_LivesLeft(int x, int y, float scaleX, float scale
 }
 
 static void WM_DrawClientScore_Spectator(int x, int y, float scaleX, float scaleY, const clientInfo_t *ci,
-                                         const score_t *score, float fade, int maxchars, qboolean livesleft)
+                                         const score_t *score, float fade, float rowHeight, int maxchars, qboolean livesleft)
 {
 	const char *s;
 	const char *p;
@@ -730,7 +734,7 @@ static void WM_DrawClientScore_Spectator(int x, int y, float scaleX, float scale
 	Vector4Copy(colorWhite, color);
 	color[3] = fade;
 
-	if (WM_DrawClientScore_Flag(x, y, fade, ci, score, &maxchars))
+	if (WM_DrawClientScore_Flag(x, y, rowHeight, fade, ci, score))
 	{
 		playerWidth += 15;
 		x           += 15;
@@ -798,7 +802,7 @@ static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, 
 	Vector4Copy(colorWhite, color);
 	color[3] = fade;
 
-	if (WM_DrawClientScore_Flag(x, y, fade, ci, score, &maxchars))
+	if (WM_DrawClientScore_Flag(x, y, rowHeight, fade, ci, score))
 	{
 		playerWidth += 15;
 		x           += 15;
@@ -841,11 +845,12 @@ static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, 
 	    )
 	{
 		trap_R_SetColor(color);
-		CG_DrawPic(x - 3, y - (rowHeight * 0.75), rowHeight - 2, rowHeight - 2, cgs.media.skillPics[SkillNumForClass(ci->cls)]);
+		CG_DrawPic(x - 3, y - (rowHeight * 0.75) + 1, rowHeight - 2, rowHeight - 2, cgs.media.skillPics[SkillNumForClass(ci->cls)]);
 
 		if (cgs.clientinfo[ci->clientNum].rank > 0)
 		{
-			CG_DrawPic(x + 13, y - (rowHeight * 0.75), rowHeight - 2, rowHeight - 2, rankicons[cgs.clientinfo[ci->clientNum].rank][cgs.clientinfo[ci->clientNum].team == TEAM_AXIS ? 1 : 0][0].shader);
+			CG_DrawPic(x + 13, y - (rowHeight * 0.75) + 1, rowHeight - 2, rowHeight - 2,
+			           rankicons[cgs.clientinfo[ci->clientNum].rank][cgs.clientinfo[ci->clientNum].team == TEAM_AXIS ? 1 : 0][0].shader);
 		}
 		trap_R_SetColor(NULL);
 	}
@@ -887,13 +892,13 @@ static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, 
  * @param[in] fade
  * @param[in] livesleft
  */
-static void WM_DrawClientScore(int x, int y, score_t *score, float fade, qboolean livesleft)
+static void WM_DrawClientScore(int x, int y, int rowHeight, score_t *score, float fade, qboolean livesleft)
 {
-	int          maxchars  = 16;
-	int          rowHeight = 16;
-	float        scaleX = 0.24f, scaleY = 0.28f;
-	int          offsetY = 12;
-	clientInfo_t *ci     = &cgs.clientinfo[score->client];
+	int          maxchars = 16;
+	float        scaleX   = rowHeight / 66.66f; //= 0.24f;
+	float        scaleY   = rowHeight / 57.14f; //= 0.28f;
+	int          offsetY  = rowHeight / 1.333f;
+	clientInfo_t *ci      = &cgs.clientinfo[score->client];
 
 	WM_DrawClientScore_Highlight(x, y, rowHeight, fade, score);
 
@@ -907,12 +912,12 @@ static void WM_DrawClientScore(int x, int y, score_t *score, float fade, qboolea
 
 	if (ci->team == TEAM_SPECTATOR)
 	{
-		WM_DrawClientScore_Spectator(x, y, scaleX, scaleY, ci, score, fade, maxchars, livesleft);
-
-		return;
+		WM_DrawClientScore_Spectator(x, y, scaleX, scaleY, ci, score, fade, rowHeight, maxchars, livesleft);
 	}
-
-	WM_DrawClientScore_Player(x, y, scaleX, scaleY, ci, score, fade, rowHeight, maxchars, livesleft);
+	else
+	{
+		WM_DrawClientScore_Player(x, y, scaleX, scaleY, ci, score, fade, rowHeight, maxchars, livesleft);
+	}
 }
 
 /**
@@ -931,36 +936,6 @@ const char *WM_TimeToString(float msec)
 	seconds -= tens * 10;
 
 	return va("%i:%i%i", mins, tens, seconds);
-}
-
-/**
- * @brief WM_DrawClientScore_Small
- * @param[in] x
- * @param[in] y
- * @param[in] score
- * @param[in] fade
- * @param[in] livesleft
- */
-static void WM_DrawClientScore_Small(int x, int y, score_t *score, float fade, qboolean livesleft)
-{
-	int          maxchars  = 23;
-	int          rowHeight = 12;
-	float        scaleX = 0.20f, scaleY = 0.25f;
-	int          offsetY = 10;
-	clientInfo_t *ci     = &cgs.clientinfo[score->client];
-
-	WM_DrawClientScore_Highlight(x, y, rowHeight, fade, score);
-
-	y += offsetY;
-
-	if (ci->team == TEAM_SPECTATOR)
-	{
-		WM_DrawClientScore_Spectator(x, y, scaleX, scaleY, ci, score, fade, maxchars, livesleft);
-
-		return;
-	}
-
-	WM_DrawClientScore_Player(x, y, scaleX, scaleY, ci, score, fade, rowHeight, maxchars, livesleft);
 }
 
 /**
@@ -1066,20 +1041,21 @@ char *CG_FormatMapBias(float mapProb, team_t team)
  * @param[in] y
  * @param[in] team
  * @param[in] fade
- * @param[in] maxrows
  * @return
  */
-static int WM_TeamScoreboard(int x, int y, team_t team, float fade, int maxrows, qboolean use_mini_chars)
+static int WM_TeamScoreboard(int x, int y, team_t team, float fade)
 {
 	vec4_t     hcolor;
-	float      tempx, tempy;
+	float      tempx;
+	float      tempy;
 	int        i;
 	int        count = 0;
 	int        width = INFO_TOTAL_WIDTH;
-	int        row_height;
+	int        rowHeight;
 	qboolean   livesleft = qfalse;
 	const char *buffer   = CG_ConfigString(CS_SERVERINFO);
 	const char *str      = Info_ValueForKey(buffer, "g_maxlives");
+	int        maxRows;
 
 	if (str && *str && Q_atoi(str))
 	{
@@ -1106,10 +1082,10 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade, int maxrows,
 
 	Vector4Copy(SB_bg, hcolor);
 	hcolor[3] *= fade;
-	CG_FillRect(x - 5, y - 2, width + 5, 21, hcolor);
+	CG_FillRect(x - 5, y - 2, width + 5, TEAMS_HEADER_HEIGHT, hcolor);
 	Vector4Copy(SB_border, hcolor);
 	hcolor[3] *= fade;
-	CG_DrawRect_FixedBorder(x - 5, y - 2, width + 5, 21, 1, hcolor);
+	CG_DrawRect_FixedBorder(x - 5, y - 2, width + 5, TEAMS_HEADER_HEIGHT, 1, hcolor);
 
 	// draw header
 	if (team != TEAM_SPECTATOR)
@@ -1167,11 +1143,11 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade, int maxrows,
 
 	Vector4Copy(SB_bg2, hcolor);
 	hcolor[3] *= fade;
-	CG_FillRect(x - 5, y, width + 5, 18, hcolor);
+	CG_FillRect(x - 5, y, width + 5, TEAMS_SUB_HEADER_HEIGHT, hcolor);
 	Vector4Copy(colorBlack, hcolor);
 	hcolor[3] *= fade;
 	trap_R_SetColor(hcolor);
-	CG_DrawBottom_NoScale(x - 5, y, width + 5, 18, 1);
+	CG_DrawBottom_NoScale(x - 5, y, width + 5, TEAMS_SUB_HEADER_HEIGHT, 1);
 	trap_R_SetColor(NULL);
 
 	Vector4Copy(colorWhite, hcolor);
@@ -1225,50 +1201,22 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade, int maxrows,
 
 	y += 18;
 
-	cg.teamPlayers[TEAM_SPECTATOR] = 0;
-	cg.teamPlayers[team]           = 0;
-	cg.teamPingMean[team]          = 0.f;
-	cg.teamPingSd[team]            = 0.f;
+	maxRows = CG_ComputeScoreboardMaxRows();
 
-	for (i = 0; i < cg.numScores; i++)
+	if (cgs.gamestate == GS_INTERMISSION)
 	{
-		if (team != cgs.clientinfo[cg.scores[i].client].team)
-		{
-			if (cgs.clientinfo[cg.scores[i].client].team == TEAM_SPECTATOR)
-			{
-				cg.teamPlayers[TEAM_SPECTATOR]++;
-			}
-			continue;
-		}
-
-		cg.teamPlayers[team]++;
-		cg.teamPingMean[team] += cg.scores[i].ping;
+		rowHeight = MIN((SCREEN_HEIGHT - 122.f - y - 2) / maxRows, MAX_SCORE_ROW_HEIGHT);
 	}
-
-	if (cg.teamPlayers[team] != 0)
+	else
 	{
-		cg.teamPingMean[team] = cg.teamPingMean[team] / cg.teamPlayers[team];
-
-		for (i = 0; i < cg.numScores; i++)
-		{
-			if (team != cgs.clientinfo[cg.scores[i].client].team)
-			{
-				continue;
-			}
-
-			cg.teamPingSd[team] += pow(cg.scores[i].ping - cg.teamPingMean[team], 2);
-		}
-
-		cg.teamPingSd[team] = sqrtf(cg.teamPingSd[team] / cg.teamPlayers[team]);
+		rowHeight = MIN(((SCREEN_HEIGHT - y) - MAX_SCORE_ROW_HEIGHT) / maxRows, MAX_SCORE_ROW_HEIGHT);
 	}
-
-	row_height = use_mini_chars ? 12 : 16;
 
 	// save off y val
 	tempy = y;
 
 	// draw color bands
-	for (i = 0; i < maxrows; i++)
+	for (i = 0; i < maxRows; i++)
 	{
 		if (i % 2 == 0)
 		{
@@ -1280,48 +1228,40 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade, int maxrows,
 		}
 		hcolor[3] = fade * 0.3f;
 
-		CG_FillRect(x - 5, y, width + 5, row_height, hcolor);
+		CG_FillRect(x - 5, tempy, width + 5, rowHeight, hcolor);
 		trap_R_SetColor(colorBlack);
-		CG_DrawBottom_NoScale(x - 5, y, width + 5, row_height, 1);
+		CG_DrawBottom_NoScale(x - 5, tempy, width + 5, rowHeight, 1);
 		trap_R_SetColor(NULL);
-		y += row_height;
+		tempy += rowHeight;
 	}
 
 	hcolor[3] = 1;
-
-	y = (int)tempy;
 
 	// draw player info
 	VectorSet(hcolor, 1, 1, 1);
 	hcolor[3] = fade;
 
-	for (i = 0; i < cg.numScores && count < maxrows; i++)
+	for (i = 0; i < cg.numScores && count < maxRows; i++)
 	{
 		if (team != cgs.clientinfo[cg.scores[i].client].team)
 		{
 			continue;
 		}
 
-		if (y + row_height >= 470)
+		if (y + rowHeight >= 470)
 		{
 			continue;
 		}
 
-		if (use_mini_chars)
-		{
-			WM_DrawClientScore_Small(x, y, &cg.scores[i], fade, livesleft);
-		}
-		else
-		{
-			WM_DrawClientScore(x, y, &cg.scores[i], fade, livesleft);
-		}
-		y += row_height;
+		WM_DrawClientScore(x, y, rowHeight, &cg.scores[i], fade, livesleft);
+
+		y += rowHeight;
 
 		count++;
 	}
 
 	// draw spectators
-	y += row_height;
+	y += rowHeight;
 
 	for (i = 0; i < cg.numScores; i++)
 	{
@@ -1338,24 +1278,63 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade, int maxrows,
 			continue;
 		}
 
-		if (y + row_height >= 470)
-		{
-			continue;
-		}
-
-		if (use_mini_chars)
-		{
-			WM_DrawClientScore_Small(x, y, &cg.scores[i], fade, livesleft);
-			y += row_height;
-		}
-		else
-		{
-			WM_DrawClientScore(x, y, &cg.scores[i], fade, livesleft);
-			y += row_height;
-		}
+		WM_DrawClientScore(x, y, rowHeight, &cg.scores[i], fade, livesleft);
+		y += rowHeight;
 	}
 
 	return y;
+}
+
+/**
+ * @brief CG_GetPlayersInfoForScoreboard
+ */
+static void CG_GetPlayersInfoForScoreboard(void)
+{
+	team_t team;
+
+	cg.teamPlayers[TEAM_SPECTATOR] = 0;
+	cg.teamPlayers[TEAM_AXIS]      = 0;
+	cg.teamPlayers[TEAM_ALLIES]    = 0;
+	cg.teamPingMean[TEAM_AXIS]     = 0.f;
+	cg.teamPingMean[TEAM_ALLIES]   = 0.f;
+	cg.teamPingSd[TEAM_AXIS]       = 0.f;
+	cg.teamPingSd[TEAM_ALLIES]     = 0.f;
+
+	for (team = TEAM_AXIS; team < TEAM_NUM_TEAMS; ++team)
+	{
+		int i;
+		for (i = 0; i < cg.numScores; i++)
+		{
+			if (team != cgs.clientinfo[cg.scores[i].client].team)
+			{
+				if (cgs.clientinfo[cg.scores[i].client].team == TEAM_SPECTATOR)
+				{
+					cg.teamPlayers[TEAM_SPECTATOR]++;
+				}
+				continue;
+			}
+
+			cg.teamPlayers[team]++;
+			cg.teamPingMean[team] += cg.scores[i].ping;
+		}
+
+		if (cg.teamPlayers[team] != 0)
+		{
+			cg.teamPingMean[team] = cg.teamPingMean[team] / cg.teamPlayers[team];
+
+			for (i = 0; i < cg.numScores; i++)
+			{
+				if (team != cgs.clientinfo[cg.scores[i].client].team)
+				{
+					continue;
+				}
+
+				cg.teamPingSd[team] += pow(cg.scores[i].ping - cg.teamPingMean[team], 2);
+			}
+
+			cg.teamPingSd[team] = sqrtf(cg.teamPingSd[team] / cg.teamPlayers[team]);
+		}
+	}
 }
 
 /**
@@ -1364,19 +1343,11 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade, int maxrows,
  */
 qboolean CG_DrawScoreboard(void)
 {
-	int   x = 20, y = 6, x_right = SCREEN_WIDTH - x - (INFO_TOTAL_WIDTH - 5);
+	int   x       = 20;
+	int   y       = 6;
+	int   x_right = SCREEN_WIDTH - x - (INFO_TOTAL_WIDTH - 5);
 	float fade;
 	int   width = SCREEN_WIDTH - 2 * x + 5;
-#if defined(FEATURE_RATING)
-	int        w;
-	const char *s, *s2, *s3;
-#endif
-	float    fontScale = cg_fontScaleSP.value;
-	int      maxrows;
-	int      absmaxrows;
-	qboolean players_with_specs_exceed_limit;
-	qboolean players_without_specs_exceed_limit;
-	qboolean use_mini_chars = qfalse;
 
 	x       += cgs.wideXoffset;
 	x_right += cgs.wideXoffset;
@@ -1413,49 +1384,33 @@ qboolean CG_DrawScoreboard(void)
 		CG_DrawCrosshair(&CG_GetActiveHUD()->crosshair);
 	}
 
+	CG_GetPlayersInfoForScoreboard();
+
+	if (cg_centerScorboard.integer && cgs.gamestate != GS_INTERMISSION)
+	{
+		y = MAX(y, (SCREEN_HEIGHT * 0.5) - (HEADER_HEIGHT + TEAMS_HEADER_HEIGHT + TEAMS_SUB_HEADER_HEIGHT
+		                                    + CG_ComputeScoreboardMaxRows() * MAX_SCORE_ROW_HEIGHT) * 0.5);
+	}
+
 	y = WM_DrawObjectives(x, y, width, fade);
 
 	if (cgs.gametype == GT_WOLF_STOPWATCH && cgs.gamestate == GS_INTERMISSION)
 	{
 		y = WM_DrawInfoLine(320, 155);
-
-		maxrows    = 8;
-		absmaxrows = 10;
-	}
-	else if (cgs.gamestate == GS_INTERMISSION)
-	{
-		maxrows    = 9;
-		absmaxrows = 16;
-	}
-	else
-	{
-		maxrows    = 22;
-		absmaxrows = 30;
 	}
 
-	players_with_specs_exceed_limit = cg.teamPlayers[TEAM_SPECTATOR] > 0 && (
-		(cg.teamPlayers[TEAM_AXIS] + 1 + (cg.teamPlayers[TEAM_SPECTATOR] + 1) / 2) > maxrows ||
-		(cg.teamPlayers[TEAM_ALLIES] + 1 + (cg.teamPlayers[TEAM_SPECTATOR] + 1) / 2) > maxrows
-		);
-	players_without_specs_exceed_limit = cg.teamPlayers[TEAM_AXIS] > maxrows || cg.teamPlayers[TEAM_ALLIES] > maxrows;
-
-	if ((cgs.gamestate != GS_INTERMISSION && players_with_specs_exceed_limit) || players_without_specs_exceed_limit)
-	{
-		maxrows        = absmaxrows;
-		use_mini_chars = qtrue;
-	}
-
-	WM_TeamScoreboard(x, y, TEAM_AXIS, fade, maxrows, use_mini_chars);
-	x = x_right;
-	WM_TeamScoreboard(x, y, TEAM_ALLIES, fade, maxrows, use_mini_chars);
+	WM_TeamScoreboard(x, y, TEAM_AXIS, fade);
+	y = WM_TeamScoreboard(x_right, y, TEAM_ALLIES, fade);
 
 #if defined(FEATURE_RATING)
-	if (cgs.gamestate != GS_INTERMISSION &&
-		(
-			cgs.skillRating
-	    ))
+	if (cgs.gamestate != GS_INTERMISSION && (cgs.skillRating))
 	{
-		vec4_t color;
+		int        w;
+		const char *s;
+		const char *s2;
+		const char *s3;
+		float      fontScale = cg_fontScaleSP.value;
+		vec4_t     color;
 
 		Vector4Copy(colorWhite, color);
 		color[3] *= fade;
@@ -1466,13 +1421,11 @@ qboolean CG_DrawScoreboard(void)
 			s2 = "TAB";
 		}
 
-#ifdef FEATURE_RATING
 		if (cgs.skillRating && cg_scoreboard.integer == SCOREBOARD_SR) // Skill Rating
 		{
 			s3 = CG_TranslateString("Skill Rating view");
 		}
 		else
-#endif
 		{
 			s3 = CG_TranslateString("XP view");
 		}
@@ -1480,8 +1433,7 @@ qboolean CG_DrawScoreboard(void)
 
 		w = CG_Text_Width_Ext(s, fontScale, 0, &cgs.media.limboFont2);
 		x = Ccg_WideX(SCREEN_WIDTH * 0.5f) - w * 0.5f;
-		y = 450;
-		CG_Text_Paint_Ext(x, y, fontScale, fontScale, color, s, 0, 0, ITEM_TEXTSTYLE_SHADOWED, &cgs.media.limboFont2);
+		CG_Text_Paint_Ext(x, y + 28, fontScale, fontScale, color, s, 0, 0, ITEM_TEXTSTYLE_SHADOWED, &cgs.media.limboFont2);
 	}
 #endif
 

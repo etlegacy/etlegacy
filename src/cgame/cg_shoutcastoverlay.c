@@ -801,7 +801,7 @@ void CG_DrawShoutcastPlayerStatus(hudComponent_t *comp)
 	CG_Text_Paint_Ext(nameBoxX + (nameBoxWidth / 2) - (textWidth / 2), nameBoxY + (nameBoxHeight / 2) + (textHeight / 2), scale, scale, comp->colorMain, name, 0, 20, comp->styleText, FONT_TEXT);
 
 	// draw country flag
-	CG_DrawFlag(nameBoxX + nameBoxWidth - 17, nameBoxY + (nameBoxHeight / 2) - 7, 1, player->clientNum);
+	CG_DrawFlag(nameBoxX + nameBoxWidth - 17, 14, nameBoxY + (nameBoxHeight / 2) - 7, 1, player->clientNum);
 
 	// draw stats box
 	if (comp->showBackGround)
