@@ -72,6 +72,7 @@ menuDef {
 	SLIDER(OPTION_ITEM_POS(14), _("Command Map Time:"), .2, 8, "cg_commandMapTime" 5 0 1000, _("Set the delay to fully fade in/out commad map"))
 	CVARFLOATLABEL(OPTION_ITEM_POS(15), "cg_windowTime", .2, ITEM_ALIGN_RIGHT, $evalfloat(SLIDER_LABEL_X), 8)
 	SLIDER(OPTION_ITEM_POS(15), _("Window Time:"), .2, 8, "cg_windowTime" 5 0 1000, _("Set the delay to fully fade in/out window\nsuch as stats, topshots, objectives, help, ..."))
+	YESNO(OPTION_ITEM_POS(16), _("Center Scoreboard:"), .2, 8, "cg_centerScorboard", _("Center the scoreboard into the display"))
 
 #ifdef FUI
 	LOWERBUTTON(1, _("MSGID_MENU_BACK"), close MENU_NAME; open main)

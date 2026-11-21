@@ -325,6 +325,7 @@ extern vmCvar_t cg_scopeReticleDotThickness;
 
 extern vmCvar_t cg_commandMapTime;
 extern vmCvar_t cg_windowTime;
+extern vmCvar_t cg_centerScorboard;
 
 void CG_RegisterCvars(void);
 

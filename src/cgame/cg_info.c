@@ -325,7 +325,7 @@ extern panel_button_t demoTickerButton;
  */
 static void CG_DemoControlButtonText(const panel_button_t *button, const char *text)
 {
-	float h = CG_Text_Height_Ext_Float(text, button->font->scaley, 0, button->font->font);
+	float h = CG_Text_Height_Ext(text, button->font->scaley, 0, button->font->font);
 
 	CG_Text_Paint_Centred_Ext(button->rect.x + button->rect.w * 0.5f, button->rect.y + button->rect.h * 0.5f + h * 0.5f,
 	                          button->font->scalex, button->font->scaley, button->font->colour,
