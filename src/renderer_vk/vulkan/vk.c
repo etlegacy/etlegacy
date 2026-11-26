@@ -209,6 +209,27 @@ typedef struct
 // and ambient.w as the VK_MESH_* flags.
 #define VK_SCENE_PUSH_FLOATS      64
 
+// Per-view scene data, descriptor set VK_VIEW_SET of every 3D pipeline layout
+// (the same index everywhere, as the fragment shaders are shared between the
+// layouts; unused set numbers below it are an empty set layout): a dynamic
+// uniform buffer entry per distinct view state
+// (projection, global fog, portal clip plane). A per-frame ring of entries;
+// a new one is written only when the state differs from the recent ones
+// (VK_CurrentViewOffset()), so fog toggled off and on per stage reuses them.
+// std140 layout, mirrored by the shaders' ViewData block.
+typedef struct
+{
+	float projection[16];    // already in Vulkan clip space (VK_SetProjectionMatrix)
+	float fogColor[4];       // rgb, w: density (exponential fog)
+	float fogParams[4];      // x: fog enabled, y: start, z: end, w: exponential
+	float clipPlane[4];      // eye space; (0, 0, 0, 1) when no portal clip
+} vkViewData_t;
+
+#define VK_VIEW_MAX_ENTRIES       4096 // per frame slot
+#define VK_VIEW_RECENT            8    // entries compared before writing a new one
+#define VK_VIEW_SET               3    // Vulkan guarantees maxBoundDescriptorSets >= 4
+#define VK_VIEW_NO_SET            0xffffffffu
+
 // foliage instance buffer entry (VK_VERTS_FOLIAGE): instance origin and
 // color, and its index & 3 in its surface (RB_SurfaceFoliage's distance radix)
 typedef struct
@@ -425,8 +446,8 @@ typedef struct
 	VkDeviceSize indexArenaOffset;
 
 	// Static 3D geometry pipelines + resources.
-	VkPipelineLayout scenePipelineLayout;   // 1 descriptor set (base texture)
-	VkPipelineLayout sceneLMPipelineLayout; // 2 descriptor sets (base + lightmap)
+	VkPipelineLayout scenePipelineLayout;   // set 0 base texture, set 3 view data
+	VkPipelineLayout sceneLMPipelineLayout; // set 0 base, 1 lightmap, 3 view data
 
 	VkShaderModule sceneVertModule;
 	VkShaderModule sceneFragModule;
@@ -467,6 +488,26 @@ typedef struct
 	VkBuffer boundVertexBuffer;
 	VkBuffer boundIndexBuffer;
 	qboolean viewport2DSet;
+	VkPipelineLayout viewBoundLayout;                      // layout the view set was bound with, NULL = not bound
+	uint32_t viewBoundOffset;
+
+	// per-view scene data ring (vkViewData_t), see VK_CurrentViewOffset()
+	VkDescriptorSetLayout viewSetLayout;
+	VkDescriptorSetLayout emptySetLayout;                  // fills the 3D layouts' unused set numbers below VK_VIEW_SET
+	VkDescriptorPool viewPool;
+	VkDescriptorSet viewSet;
+	VkBuffer viewBuffer;
+	VkDeviceMemory viewMemory;
+	byte *viewMapped;
+	VkDeviceSize viewStride;                               // entry size rounded up to minUniformBufferOffsetAlignment
+	int viewNumEntries;                                    // written this frame
+	qboolean viewDirty;                                    // the state changed since viewOffset was picked
+	qboolean viewFullWarned;
+	uint32_t viewOffset;                                   // entry of the current state
+	int viewNumRecent;
+	int viewRecentNext;
+	uint32_t viewRecentOffset[VK_VIEW_RECENT];
+	vkViewData_t viewRecent[VK_VIEW_RECENT];               // CPU copies: never read mapped memory
 
 	// GL-convention (column-major) projection/modelview matrices captured
 	// where renderer1 calls glLoadMatrixf() in tr_backend.c (see
@@ -595,13 +636,14 @@ typedef struct
 	VkDescriptorSetLayout worldDrawSetLayout;
 	VkDescriptorPool worldDrawPool;
 	VkDescriptorSet worldDrawSet;
-	VkPipelineLayout sceneBindlessPipelineLayout;          // set 0 bindless textures, set 1 per-draw data
+	VkPipelineLayout sceneBindlessPipelineLayout;          // set 0 bindless textures, set 1 per-draw data, set 3 view data
 	VkShaderModule sceneStaticBLVertModule, sceneLMStaticBLVertModule, sceneBLFragModule, sceneLMBLFragModule, sceneStaticFogBLVertModule;
 	int wbFrameDraws;                                      // slots used this frame
 	struct
 	{
 		VkPipeline pipeline;
 		float header[48];                                  // push constants up to the stage colors
+		uint32_t viewOffset;                               // view data entry (VK_CurrentViewOffset)
 	} wbKeys[VK_WB_MAX_KEYS];
 	int wbNumKeys;
 	struct
@@ -623,7 +665,7 @@ typedef struct
 	VkDescriptorSetLayout modelSetLayout;
 	VkDescriptorPool modelPool;
 	VkDescriptorSet modelSet;                              // per-draw data, mesh buffer, bone arena
-	VkPipelineLayout sceneMD3BLPipelineLayout;             // set 0 bindless textures, 1 modelSet, 2 mesh normal tables
+	VkPipelineLayout sceneMD3BLPipelineLayout;             // set 0 bindless textures, 1 modelSet, 2 mesh normal tables, 3 view data
 	VkShaderModule sceneMD3BLVertModule, sceneSkinBLVertModule;
 	VkBuffer modelDrawBuffer, modelCmdBuffer;
 	VkDeviceMemory modelDrawMemory, modelCmdMemory;
@@ -635,6 +677,7 @@ typedef struct
 		VkPipeline pipeline;
 		VkBuffer vertexBuffer, indexBuffer;
 		float header[48];                                  // view state push constants (matrices, env flag zeroed)
+		uint32_t viewOffset;                               // view data entry (VK_CurrentViewOffset)
 	} mbKeys[VK_MB_MAX_KEYS];
 	int mbNumKeys;
 	struct
@@ -664,7 +707,7 @@ typedef struct
 	VkDescriptorSetLayout boneSetLayout;
 	VkDescriptorPool bonePool;
 	VkDescriptorSet boneSet;
-	VkPipelineLayout skinPipelineLayout;                   // set 0 texture, set 1 bones (or the mesh normal tables), set 2 env params
+	VkPipelineLayout skinPipelineLayout;                   // set 0 texture, set 1 bones (or the mesh normal tables), set 2 env params, set 3 view data
 	VkShaderModule sceneSkinVertModule;
 
 	// GPU MD3 animation (VK_VERTS_MD3), see VK_WriteMeshData/VK_Draw3DMesh
@@ -677,7 +720,7 @@ typedef struct
 	int meshTablesFrame;                                   // frame they were uploaded for, -1 = none
 	int frameCount;                                        // VK_BeginFrame counter
 	// static lightmapped batches with the dlight pass folded in
-	// (VK_VERTS_STATIC_DLIGHT): set 0 base, 1 lightmap, 2 dlights (boneSet)
+	// (VK_VERTS_STATIC_DLIGHT): set 0 base, 1 lightmap, 2 dlights (boneSet), 3 view data
 	VkPipelineLayout staticDlightPipelineLayout;
 
 	// Bindless textures, used by the 2D path: every image also
@@ -4427,7 +4470,7 @@ static void VK_CreateCullPipeline(void)
 	vkDestroyShaderModule(vk.device, module, NULL);
 
 	{
-		VkDescriptorSetLayout setLayouts[2];
+		VkDescriptorSetLayout setLayouts[VK_VIEW_SET + 1];
 		VkPushConstantRange   scenePush;
 
 		Com_Memset(bindings, 0, sizeof(bindings));
@@ -4460,7 +4503,9 @@ static void VK_CreateCullPipeline(void)
 
 		setLayouts[0]                     = vk.bindlessSetLayout;
 		setLayouts[1]                     = vk.worldDrawSetLayout;
-		layoutInfo.setLayoutCount         = 2;
+		setLayouts[2]                     = vk.emptySetLayout;
+		setLayouts[3]                     = vk.viewSetLayout;
+		layoutInfo.setLayoutCount         = VK_VIEW_SET + 1;
 		layoutInfo.pSetLayouts            = setLayouts;
 		layoutInfo.pushConstantRangeCount = 1;
 		layoutInfo.pPushConstantRanges    = &scenePush;
@@ -4801,6 +4846,101 @@ unsigned int VK_CullCommandOffset(int view, int group)
 }
 
 /**
+ * @brief Per-view scene data: the descriptor set layout every 3D pipeline
+ * layout has at VK_VIEW_SET (and the empty one below it), the per-frame ring of vkViewData_t entries and the one
+ * descriptor set that reads it as a dynamic uniform buffer.
+ */
+static qboolean VK_CreateViewResources(void)
+{
+	VkPhysicalDeviceProperties      props;
+	VkDescriptorSetLayoutBinding    binding;
+	VkDescriptorSetLayoutCreateInfo setLayoutInfo;
+	VkDescriptorPoolSize            poolSize;
+	VkDescriptorPoolCreateInfo      poolInfo;
+	VkDescriptorSetAllocateInfo     allocInfo;
+	VkDescriptorBufferInfo          bufferInfo;
+	VkWriteDescriptorSet            write;
+	VkDeviceSize                    alignment;
+
+	vkGetPhysicalDeviceProperties(vk.physicalDevice, &props);
+	alignment     = MAX(props.limits.minUniformBufferOffsetAlignment, 16);
+	vk.viewStride = ((sizeof(vkViewData_t) + alignment - 1) / alignment) * alignment;
+
+	Com_Memset(&binding, 0, sizeof(binding));
+	binding.binding         = 0;
+	binding.descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+	binding.descriptorCount = 1;
+	binding.stageFlags      = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+
+	Com_Memset(&setLayoutInfo, 0, sizeof(setLayoutInfo));
+	setLayoutInfo.sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+	setLayoutInfo.bindingCount = 1;
+	setLayoutInfo.pBindings    = &binding;
+
+	if (!VK_CheckResult(vkCreateDescriptorSetLayout(vk.device, &setLayoutInfo, NULL, &vk.viewSetLayout), "vkCreateDescriptorSetLayout(view)"))
+	{
+		return qfalse;
+	}
+
+	setLayoutInfo.bindingCount = 0;
+	setLayoutInfo.pBindings    = NULL;
+	if (!VK_CheckResult(vkCreateDescriptorSetLayout(vk.device, &setLayoutInfo, NULL, &vk.emptySetLayout), "vkCreateDescriptorSetLayout(empty)"))
+	{
+		return qfalse;
+	}
+
+	if (!VK_CreateBuffer(vk.viewStride * VK_VIEW_MAX_ENTRIES * VK_FRAMES_IN_FLIGHT, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+	                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &vk.viewBuffer, &vk.viewMemory) ||
+	    !VK_CheckResult(vkMapMemory(vk.device, vk.viewMemory, 0, VK_WHOLE_SIZE, 0, (void **)&vk.viewMapped), "vkMapMemory(view)"))
+	{
+		return qfalse;
+	}
+
+	Com_Memset(&poolSize, 0, sizeof(poolSize));
+	poolSize.type            = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+	poolSize.descriptorCount = 1;
+
+	Com_Memset(&poolInfo, 0, sizeof(poolInfo));
+	poolInfo.sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	poolInfo.poolSizeCount = 1;
+	poolInfo.pPoolSizes    = &poolSize;
+	poolInfo.maxSets       = 1;
+
+	if (!VK_CheckResult(vkCreateDescriptorPool(vk.device, &poolInfo, NULL, &vk.viewPool), "vkCreateDescriptorPool(view)"))
+	{
+		return qfalse;
+	}
+
+	Com_Memset(&allocInfo, 0, sizeof(allocInfo));
+	allocInfo.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+	allocInfo.descriptorPool     = vk.viewPool;
+	allocInfo.descriptorSetCount = 1;
+	allocInfo.pSetLayouts        = &vk.viewSetLayout;
+
+	if (!VK_CheckResult(vkAllocateDescriptorSets(vk.device, &allocInfo, &vk.viewSet), "vkAllocateDescriptorSets(view)"))
+	{
+		return qfalse;
+	}
+
+	Com_Memset(&bufferInfo, 0, sizeof(bufferInfo));
+	bufferInfo.buffer = vk.viewBuffer;
+	bufferInfo.offset = 0;
+	bufferInfo.range  = sizeof(vkViewData_t);
+
+	Com_Memset(&write, 0, sizeof(write));
+	write.sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+	write.dstSet          = vk.viewSet;
+	write.dstBinding      = 0;
+	write.descriptorCount = 1;
+	write.descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+	write.pBufferInfo     = &bufferInfo;
+	vkUpdateDescriptorSets(vk.device, 1, &write, 0, NULL);
+
+	vk.viewDirty = qtrue;
+	return qtrue;
+}
+
+/**
  * @brief Creates the two pipeline layouts used by static 3D
  * geometry draws - one with a single descriptor set (base texture only,
  * used by RB_StageIteratorGeneric/VertexLitTexture) and one with two
@@ -4808,14 +4948,21 @@ unsigned int VK_CullCommandOffset(int view, int group)
  * and 2-stage shaders in the generic path). Both reuse
  * vk.uiDescriptorSetLayout (single combined-image-sampler) since every
  * image already gets one such descriptor set from VK_CreateImageTexture.
- * Also pre-compiles the shader modules shared by every lazily-created
- * pipeline variant.
+ * Every 3D layout, these and the skin, static dlight, world and model batch
+ * ones, has the view data at set VK_VIEW_SET (VK_CreateViewResources). Also
+ * pre-compiles the shader modules shared by every lazily-created pipeline
+ * variant.
  */
 static qboolean VK_CreateScenePipelineLayouts(void)
 {
 	VkPushConstantRange        pushConstantRange;
 	VkPipelineLayoutCreateInfo layoutInfo;
-	VkDescriptorSetLayout      twoSetLayouts[2];
+	VkDescriptorSetLayout      setLayouts[VK_VIEW_SET + 1];
+
+	if (!VK_CreateViewResources())
+	{
+		return qfalse;
+	}
 
 	Com_Memset(&pushConstantRange, 0, sizeof(pushConstantRange));
 	pushConstantRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -4824,21 +4971,23 @@ static qboolean VK_CreateScenePipelineLayouts(void)
 
 	Com_Memset(&layoutInfo, 0, sizeof(layoutInfo));
 	layoutInfo.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	layoutInfo.setLayoutCount         = 1;
-	layoutInfo.pSetLayouts            = &vk.uiDescriptorSetLayout;
 	layoutInfo.pushConstantRangeCount = 1;
 	layoutInfo.pPushConstantRanges    = &pushConstantRange;
+
+	// every 3D layout has the view data at set VK_VIEW_SET
+	setLayouts[0]             = vk.uiDescriptorSetLayout;
+	setLayouts[1]             = vk.emptySetLayout;
+	setLayouts[2]             = vk.emptySetLayout;
+	setLayouts[3]             = vk.viewSetLayout;
+	layoutInfo.setLayoutCount = VK_VIEW_SET + 1;
+	layoutInfo.pSetLayouts    = setLayouts;
 
 	if (!VK_CheckResult(vkCreatePipelineLayout(vk.device, &layoutInfo, NULL, &vk.scenePipelineLayout), "vkCreatePipelineLayout(scene)"))
 	{
 		return qfalse;
 	}
 
-	twoSetLayouts[0] = vk.uiDescriptorSetLayout;
-	twoSetLayouts[1] = vk.uiDescriptorSetLayout;
-
-	layoutInfo.setLayoutCount = 2;
-	layoutInfo.pSetLayouts    = twoSetLayouts;
+	setLayouts[1] = vk.uiDescriptorSetLayout;
 
 	if (!VK_CheckResult(vkCreatePipelineLayout(vk.device, &layoutInfo, NULL, &vk.sceneLMPipelineLayout), "vkCreatePipelineLayout(sceneLM)"))
 	{
@@ -4900,16 +5049,17 @@ static qboolean VK_CreateScenePipelineLayouts(void)
 		}
 
 		// texture, bones (or mesh normal tables), env params: the same
-		// dynamic uniform set at a second offset
+		// dynamic uniform set at a second offset; then the view data
 		{
-			VkDescriptorSetLayout threeSetLayouts[3];
+			VkDescriptorSetLayout fourSetLayouts[4];
 
-			threeSetLayouts[0] = vk.uiDescriptorSetLayout;
-			threeSetLayouts[1] = vk.boneSetLayout;
-			threeSetLayouts[2] = vk.boneSetLayout;
+			fourSetLayouts[0] = vk.uiDescriptorSetLayout;
+			fourSetLayouts[1] = vk.boneSetLayout;
+			fourSetLayouts[2] = vk.boneSetLayout;
+			fourSetLayouts[3] = vk.viewSetLayout;
 
-			layoutInfo.setLayoutCount = 3;
-			layoutInfo.pSetLayouts    = threeSetLayouts;
+			layoutInfo.setLayoutCount = 4;
+			layoutInfo.pSetLayouts    = fourSetLayouts;
 
 			if (!VK_CheckResult(vkCreatePipelineLayout(vk.device, &layoutInfo, NULL, &vk.skinPipelineLayout), "vkCreatePipelineLayout(skin)"))
 			{
@@ -4918,15 +5068,17 @@ static qboolean VK_CreateScenePipelineLayouts(void)
 		}
 
 		// folded dlights: base, lightmap, then the same dynamic uniform set
+		// and the view data
 		{
-			VkDescriptorSetLayout threeSetLayouts[3];
+			VkDescriptorSetLayout fourSetLayouts[4];
 
-			threeSetLayouts[0] = vk.uiDescriptorSetLayout;
-			threeSetLayouts[1] = vk.uiDescriptorSetLayout;
-			threeSetLayouts[2] = vk.boneSetLayout;
+			fourSetLayouts[0] = vk.uiDescriptorSetLayout;
+			fourSetLayouts[1] = vk.uiDescriptorSetLayout;
+			fourSetLayouts[2] = vk.boneSetLayout;
+			fourSetLayouts[3] = vk.viewSetLayout;
 
-			layoutInfo.setLayoutCount = 3;
-			layoutInfo.pSetLayouts    = threeSetLayouts;
+			layoutInfo.setLayoutCount = 4;
+			layoutInfo.pSetLayouts    = fourSetLayouts;
 
 			if (!VK_CheckResult(vkCreatePipelineLayout(vk.device, &layoutInfo, NULL, &vk.staticDlightPipelineLayout), "vkCreatePipelineLayout(static dlight)"))
 			{
@@ -5515,6 +5667,7 @@ void VK_SetProjectionMatrix(const float *m)
 	}
 
 	VK_Mat4Mul(vk.mvpMatrix, vk.projMatrix, vk.modelMatrix);
+	vk.viewDirty = qtrue;
 }
 
 /**
@@ -5538,6 +5691,7 @@ void VK_SetRawProjectionMatrix(const float *m)
 {
 	Com_Memcpy(vk.projMatrix, m, sizeof(vk.projMatrix));
 	VK_Mat4Mul(vk.mvpMatrix, vk.projMatrix, vk.modelMatrix);
+	vk.viewDirty = qtrue;
 }
 
 /**
@@ -5584,11 +5738,16 @@ void VK_SetFog(const float *color, float start, float end, qboolean exponential,
 	vk.fogDensity  = density;
 
 	vk.fogParamsValid = qtrue;
+	vk.viewDirty      = qtrue;
 }
 
 void VK_SetFogOff(void)
 {
-	vk.fogEnabled = qfalse;
+	if (vk.fogEnabled)
+	{
+		vk.fogEnabled = qfalse;
+		vk.viewDirty  = qtrue;
+	}
 }
 
 /**
@@ -5599,9 +5758,10 @@ void VK_SetFogOff(void)
  */
 void VK_SetFogOn(void)
 {
-	if (vk.fogParamsValid)
+	if (vk.fogParamsValid && !vk.fogEnabled)
 	{
 		vk.fogEnabled = qtrue;
+		vk.viewDirty  = qtrue;
 	}
 }
 
@@ -5621,11 +5781,16 @@ void VK_SetPortalClip(const float *planeEq)
 	vk.clipPlane[1]     = planeEq[1];
 	vk.clipPlane[2]     = planeEq[2];
 	vk.clipPlane[3]     = planeEq[3];
+	vk.viewDirty        = qtrue;
 }
 
 void VK_ClearPortalClip(void)
 {
-	vk.clipPlaneEnabled = qfalse;
+	if (vk.clipPlaneEnabled)
+	{
+		vk.clipPlaneEnabled = qfalse;
+		vk.viewDirty        = qtrue;
+	}
 }
 
 /**
@@ -6710,6 +6875,27 @@ void VK_Shutdown(void)
 		{
 			vkDestroyPipelineLayout(vk.device, vk.sceneMD3BLPipelineLayout, NULL);
 		}
+		if (vk.viewPool != VK_NULL_HANDLE)
+		{
+			vkDestroyDescriptorPool(vk.device, vk.viewPool, NULL); // frees vk.viewSet
+		}
+		if (vk.viewSetLayout != VK_NULL_HANDLE)
+		{
+			vkDestroyDescriptorSetLayout(vk.device, vk.viewSetLayout, NULL);
+		}
+		if (vk.emptySetLayout != VK_NULL_HANDLE)
+		{
+			vkDestroyDescriptorSetLayout(vk.device, vk.emptySetLayout, NULL);
+		}
+		if (vk.viewMemory != VK_NULL_HANDLE)
+		{
+			vkUnmapMemory(vk.device, vk.viewMemory);
+			vkFreeMemory(vk.device, vk.viewMemory, NULL);
+		}
+		if (vk.viewBuffer != VK_NULL_HANDLE)
+		{
+			vkDestroyBuffer(vk.device, vk.viewBuffer, NULL);
+		}
 		if (vk.modelPool != VK_NULL_HANDLE)
 		{
 			vkDestroyDescriptorPool(vk.device, vk.modelPool, NULL);
@@ -6782,6 +6968,7 @@ static void VK_ResetBindCache(void)
 	vk.boundVertexBuffer = VK_NULL_HANDLE;
 	vk.boundIndexBuffer  = VK_NULL_HANDLE;
 	vk.viewport2DSet     = qfalse;
+	vk.viewBoundLayout   = VK_NULL_HANDLE;
 }
 
 static void VK_BindPipelineCached(VkPipeline pipeline)
@@ -6793,6 +6980,19 @@ static void VK_BindPipelineCached(VkPipeline pipeline)
 	{
 		vkCmdBindPipeline(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 		vk.lastBoundPipeline = pipeline;
+	}
+}
+
+/**
+ * @brief Called after every graphics descriptor set bind: a bind with another
+ * pipeline layout than the view set's may disturb it (a bind with the same
+ * layout keeps the higher sets).
+ */
+static void VK_NoteSetsBound(VkPipelineLayout layout)
+{
+	if (vk.viewBoundLayout != layout)
+	{
+		vk.viewBoundLayout = VK_NULL_HANDLE;
 	}
 }
 
@@ -6820,12 +7020,139 @@ static void VK_BindDescriptorSetsCached(VkPipelineLayout layout, uint32_t count,
 	}
 
 	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, count, sets, 0, NULL);
+	VK_NoteSetsBound(layout);
 	vk.boundSetLayout = layout;
 	vk.boundSetCount  = count;
 	for (i = 0; i < count && i < ARRAY_LEN(vk.boundSets); i++)
 	{
 		vk.boundSets[i] = sets[i];
 	}
+}
+
+/**
+ * @brief Index of the view data set in a 3D pipeline layout (VK_VIEW_SET),
+ * VK_VIEW_NO_SET for the other layouts.
+ */
+static uint32_t VK_ViewSetIndex(VkPipelineLayout layout)
+{
+	if (layout != VK_NULL_HANDLE &&
+	    (layout == vk.scenePipelineLayout || layout == vk.sceneLMPipelineLayout || layout == vk.sceneBindlessPipelineLayout ||
+	     layout == vk.skinPipelineLayout || layout == vk.staticDlightPipelineLayout || layout == vk.sceneMD3BLPipelineLayout))
+	{
+		return VK_VIEW_SET;
+	}
+	return VK_VIEW_NO_SET;
+}
+
+/**
+ * @brief Fills a view data entry from the current projection, fog and portal
+ * clip state.
+ */
+static void VK_FillViewData(vkViewData_t *data)
+{
+	Com_Memset(data, 0, sizeof(*data));
+	Com_Memcpy(data->projection, vk.projMatrix, sizeof(data->projection));
+	data->fogColor[0]  = vk.fogColor[0];
+	data->fogColor[1]  = vk.fogColor[1];
+	data->fogColor[2]  = vk.fogColor[2];
+	data->fogColor[3]  = vk.fogDensity;
+	data->fogParams[0] = vk.fogEnabled ? 1.0f : 0.0f;
+	data->fogParams[1] = vk.fogStart;
+	data->fogParams[2] = vk.fogEnd;
+	data->fogParams[3] = vk.fogExp ? 1.0f : 0.0f;
+	if (vk.clipPlaneEnabled)
+	{
+		Com_Memcpy(data->clipPlane, vk.clipPlane, sizeof(data->clipPlane));
+	}
+	else
+	{
+		// every point passes dot(eye, 0) + 1 >= 0
+		data->clipPlane[3] = 1.0f;
+	}
+}
+
+/**
+ * @brief Byte offset of a view data entry with these contents in this frame's
+ * region of the view ring: one of the recently written entries, or a new
+ * one. When the region is full, the last entry is reused (wrong view data,
+ * but nothing in flight is overwritten).
+ */
+static uint32_t VK_ViewDataOffset(const vkViewData_t *data)
+{
+	VkDeviceSize offset;
+	int          i;
+
+	for (i = 0; i < vk.viewNumRecent; i++)
+	{
+		if (!memcmp(&vk.viewRecent[i], data, sizeof(*data)))
+		{
+			return vk.viewRecentOffset[i];
+		}
+	}
+
+	if (vk.viewNumEntries >= VK_VIEW_MAX_ENTRIES)
+	{
+		if (!vk.viewFullWarned)
+		{
+			Ren_Warning("Vulkan: more than %d view data entries in a frame\n", VK_VIEW_MAX_ENTRIES);
+			vk.viewFullWarned = qtrue;
+		}
+		return (uint32_t)(vk.viewStride * ((VkDeviceSize)vk.frameIndex * VK_VIEW_MAX_ENTRIES + VK_VIEW_MAX_ENTRIES - 1));
+	}
+
+	offset = vk.viewStride * ((VkDeviceSize)vk.frameIndex * VK_VIEW_MAX_ENTRIES + (VkDeviceSize)vk.viewNumEntries++);
+	Com_Memcpy(vk.viewMapped + offset, data, sizeof(*data));
+
+	i                      = vk.viewRecentNext;
+	vk.viewRecent[i]       = *data;
+	vk.viewRecentOffset[i] = (uint32_t)offset;
+	vk.viewRecentNext      = (i + 1) % VK_VIEW_RECENT;
+	vk.viewNumRecent       = MIN(vk.viewNumRecent + 1, VK_VIEW_RECENT);
+	return (uint32_t)offset;
+}
+
+/**
+ * @brief View data entry of the current state (projection, fog, portal clip),
+ * written when the state changed since the last call.
+ */
+static uint32_t VK_CurrentViewOffset(void)
+{
+	if (vk.viewDirty)
+	{
+		vkViewData_t data;
+
+		VK_FillViewData(&data);
+		vk.viewOffset = VK_ViewDataOffset(&data);
+		vk.viewDirty  = qfalse;
+	}
+	return vk.viewOffset;
+}
+
+/**
+ * @brief Binds the view data entry at offset as the view set of a 3D pipeline
+ * layout, unless it is bound already. Call it after the draw's other
+ * descriptor binds.
+ */
+static void VK_BindViewData(VkPipelineLayout layout, uint32_t offset)
+{
+	uint32_t index = VK_ViewSetIndex(layout);
+
+	if (index == VK_VIEW_NO_SET || (vk.viewBoundLayout == layout && vk.viewBoundOffset == offset))
+	{
+		return;
+	}
+
+	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, index, 1, &vk.viewSet, 1, &offset);
+	vk.viewBoundLayout = layout;
+	vk.viewBoundOffset = offset;
+}
+
+/**
+ * @brief Binds the current view data for a 3D draw with this layout.
+ */
+static void VK_BindSceneView(VkPipelineLayout layout)
+{
+	VK_BindViewData(layout, VK_CurrentViewOffset());
 }
 
 /**
@@ -7043,6 +7370,10 @@ void VK_BeginFrame(void)
 	vk.mbNumDraws      = 0;
 	vk.boneArenaOffset = (VkDeviceSize)VK_SKIN_BONE_ARENA_SIZE * vk.frameIndex;
 	vk.boneArenaSize   = vk.boneArenaOffset + VK_SKIN_BONE_ARENA_SIZE;
+	vk.viewNumEntries  = 0;
+	vk.viewNumRecent   = 0;
+	vk.viewRecentNext  = 0;
+	vk.viewDirty       = qtrue;
 	VK_ResetBindCache();
 
 	// the fence is only waited for when a submit signals it (a failed submit
@@ -8889,10 +9220,12 @@ static void VK_FlushModelBatch(void)
 			// directly, the next cached bind rebinds
 			vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.sceneMD3BLPipelineLayout, 0, 3, sets, 1,
 			                        &vk.meshTablesOffset);
+			VK_NoteSetsBound(vk.sceneMD3BLPipelineLayout);
 			vk.boundSetLayout = VK_NULL_HANDLE;
 			vk.boundSetCount  = 0;
 		}
 		VK_BindArenaBuffers(vk.mbKeys[k].vertexBuffer, vk.mbKeys[k].indexBuffer);
+		VK_BindViewData(vk.sceneMD3BLPipelineLayout, vk.mbKeys[k].viewOffset);
 		vkCmdDrawIndexedIndirect(vk.commandBuffer, vk.modelCmdBuffer, (VkDeviceSize)first * 5 * sizeof(unsigned int), count,
 		                         5 * sizeof(unsigned int));
 	}
@@ -8922,6 +9255,7 @@ static qboolean VK_BatchModelDraw(shaderCommands_t *input, VkPipeline pipeline, 
 	const shaderStage_t *stage0 = input->shader ? input->shader->stages[0] : NULL;
 	vkModelDraw_t       *data;
 	float               header[48];
+	uint32_t            viewOffset;
 	int                 k;
 
 	if (!image || !image->vkBindlessSlot || !stage0 || input->shader->sort != SS_OPAQUE ||
@@ -8951,10 +9285,11 @@ static qboolean VK_BatchModelDraw(shaderCommands_t *input, VkPipeline pipeline, 
 		vk.mbMinKey        = 0;
 	}
 
+	viewOffset = VK_CurrentViewOffset();
 	for (k = vk.mbMinKey; k < vk.mbNumKeys; k++)
 	{
 		if (vk.mbKeys[k].pipeline == pipeline && vk.mbKeys[k].vertexBuffer == vertexBuffer && vk.mbKeys[k].indexBuffer == indexBuffer &&
-		    !memcmp(vk.mbKeys[k].header, header, sizeof(header)))
+		    vk.mbKeys[k].viewOffset == viewOffset && !memcmp(vk.mbKeys[k].header, header, sizeof(header)))
 		{
 			break;
 		}
@@ -8969,6 +9304,7 @@ static qboolean VK_BatchModelDraw(shaderCommands_t *input, VkPipeline pipeline, 
 		vk.mbKeys[k].pipeline     = pipeline;
 		vk.mbKeys[k].vertexBuffer = vertexBuffer;
 		vk.mbKeys[k].indexBuffer  = indexBuffer;
+		vk.mbKeys[k].viewOffset   = viewOffset;
 		Com_Memcpy(vk.mbKeys[k].header, header, sizeof(header));
 		vk.mbNumKeys = k + 1;
 	}
@@ -9005,7 +9341,7 @@ static void VK_CreateModelBatchResources(void)
 	VkDescriptorPoolSize            poolSize;
 	VkDescriptorPoolCreateInfo      poolInfo;
 	VkDescriptorSetAllocateInfo     allocInfo;
-	VkDescriptorSetLayout           setLayouts[3];
+	VkDescriptorSetLayout           setLayouts[4];
 	VkPushConstantRange             pushRange;
 	VkPipelineLayoutCreateInfo      layoutInfo;
 	VkDescriptorBufferInfo          infos[3];
@@ -9069,10 +9405,11 @@ static void VK_CreateModelBatchResources(void)
 	setLayouts[0] = vk.bindlessSetLayout;
 	setLayouts[1] = vk.modelSetLayout;
 	setLayouts[2] = vk.boneSetLayout;
+	setLayouts[3] = vk.viewSetLayout;
 
 	Com_Memset(&layoutInfo, 0, sizeof(layoutInfo));
 	layoutInfo.sType                  = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	layoutInfo.setLayoutCount         = 3;
+	layoutInfo.setLayoutCount         = 4;
 	layoutInfo.pSetLayouts            = setLayouts;
 	layoutInfo.pushConstantRangeCount = 1;
 	layoutInfo.pPushConstantRanges    = &pushRange;
@@ -9165,6 +9502,7 @@ static void VK_FlushWorldBatch(void)
 		                       vk.wbKeys[k].header, sizeof(vk.wbKeys[k].header));
 		VK_BindDescriptorSetsCached(vk.sceneBindlessPipelineLayout, 2, sets);
 		VK_BindArenaBuffers(vk.staticWorldBuffer, vk.cullOutBuffer);
+		VK_BindViewData(vk.sceneBindlessPipelineLayout, vk.wbKeys[k].viewOffset);
 		vkCmdDrawIndexedIndirect(vk.commandBuffer, vk.cullBatchCmdBuffer, (VkDeviceSize)first * 5 * sizeof(unsigned int), count,
 		                         5 * sizeof(unsigned int));
 	}
@@ -9188,6 +9526,7 @@ static qboolean VK_BatchWorldDraw(shaderCommands_t *input, VkPipeline pipeline, 
                                   const image_t *image0, const image_t *image1, const float *fog)
 {
 	vkWorldDraw_t *data;
+	uint32_t      viewOffset;
 	int           k;
 
 	if (!image0 || !image0->vkBindlessSlot || (image1 && !image1->vkBindlessSlot) ||
@@ -9211,9 +9550,11 @@ static qboolean VK_BatchWorldDraw(shaderCommands_t *input, VkPipeline pipeline, 
 		vk.wbMinKey      = 0;
 	}
 
+	viewOffset = VK_CurrentViewOffset();
 	for (k = vk.wbMinKey; k < vk.wbNumKeys; k++)
 	{
-		if (vk.wbKeys[k].pipeline == pipeline && !memcmp(vk.wbKeys[k].header, pushConstants, sizeof(vk.wbKeys[k].header)))
+		if (vk.wbKeys[k].pipeline == pipeline && vk.wbKeys[k].viewOffset == viewOffset &&
+		    !memcmp(vk.wbKeys[k].header, pushConstants, sizeof(vk.wbKeys[k].header)))
 		{
 			break;
 		}
@@ -9225,7 +9566,8 @@ static qboolean VK_BatchWorldDraw(shaderCommands_t *input, VkPipeline pipeline, 
 			VK_FlushWorldBatch();
 			k = 0;
 		}
-		vk.wbKeys[k].pipeline = pipeline;
+		vk.wbKeys[k].pipeline   = pipeline;
+		vk.wbKeys[k].viewOffset = viewOffset;
 		Com_Memcpy(vk.wbKeys[k].header, pushConstants, sizeof(vk.wbKeys[k].header));
 		vk.wbNumKeys = k + 1;
 	}
@@ -9420,6 +9762,7 @@ static void VK_Draw3DStatic(shaderCommands_t *input, int numIndexes, VkDescripto
 		dlSets[1] = sets[1];
 		dlSets[2] = vk.boneSet;
 		vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 3, dlSets, 1, &dlightOffset);
+		VK_NoteSetsBound(layout);
 		vk.boundSetLayout = VK_NULL_HANDLE;
 		vk.boundSetCount  = 0;
 	}
@@ -9432,11 +9775,13 @@ static void VK_Draw3DStatic(shaderCommands_t *input, int numIndexes, VkDescripto
 	{
 		// GPU-culled group: the culling dispatch wrote its indexes and count
 		VK_BindArenaBuffers(vk.staticWorldBuffer, vk.cullOutBuffer);
+		VK_BindSceneView(layout);
 		vkCmdDrawIndexedIndirect(vk.commandBuffer, vk.cullArenaBuffer, input->vkIndirectOffset, 1, 5 * sizeof(unsigned int));
 		return;
 	}
 
 	VK_BindArenaBuffers(vk.staticWorldBuffer, vk.sceneIndexArenaBuffer);
+	VK_BindSceneView(layout);
 	vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)numIndexes, 1, (uint32_t)input->vkStaticFirstIndex, 0, 0);
 }
 
@@ -9462,6 +9807,7 @@ static void VK_DrawFoliageInstances(const shaderCommands_t *input, const image_t
 	dynOffsets[0] = input->vkFoliageCullOffset;
 	dynOffsets[1] = input->vkFoliageCullOffset;
 	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.skinPipelineLayout, 0, 3, sets, 2, dynOffsets);
+	VK_NoteSetsBound(vk.skinPipelineLayout);
 	vk.boundSetLayout = VK_NULL_HANDLE;
 	vk.boundSetCount  = 0;
 
@@ -9472,6 +9818,7 @@ static void VK_DrawFoliageInstances(const shaderCommands_t *input, const image_t
 	{
 		const vkFoliageDraw_t *d = &input->vkFoliageDraws[i];
 
+		VK_BindSceneView(vk.skinPipelineLayout);
 		vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)d->numIndexes, (uint32_t)d->numInstances, (uint32_t)d->firstIndex, 0,
 		                 (uint32_t)d->firstInstance);
 	}
@@ -9689,10 +10036,12 @@ static void VK_Draw3DSkinned(shaderCommands_t *input, const image_t *image, unsi
 	dynOffsets[0] = input->vkSkinBoneOffset;
 	dynOffsets[1] = input->vkEnvOffset;
 	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.skinPipelineLayout, 0, 3, sets, 2, dynOffsets);
+	VK_NoteSetsBound(vk.skinPipelineLayout);
 	vk.boundSetLayout = VK_NULL_HANDLE;
 	vk.boundSetCount  = 0;
 
 	VK_BindArenaBuffers(vk.skinBuffer, vk.sceneIndexArenaBuffer);
+	VK_BindSceneView(vk.skinPipelineLayout);
 	vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)input->numIndexes, 1, (uint32_t)input->vkSkinFirstIndex, 0, 0);
 }
 
@@ -9786,6 +10135,7 @@ static void VK_Draw3DMesh(shaderCommands_t *input, const image_t *image, unsigne
 	dynOffsets[0] = vk.meshTablesOffset;
 	dynOffsets[1] = input->vkEnvOffset;
 	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.skinPipelineLayout, 0, 3, sets, 2, dynOffsets);
+	VK_NoteSetsBound(vk.skinPipelineLayout);
 	vk.boundSetLayout = VK_NULL_HANDLE;
 	vk.boundSetCount  = 0;
 
@@ -9800,6 +10150,7 @@ static void VK_Draw3DMesh(shaderCommands_t *input, const image_t *image, unsigne
 	vk.boundVertexBuffer = VK_NULL_HANDLE; // the arena binds rebind
 	vk.boundIndexBuffer  = VK_NULL_HANDLE;
 
+	VK_BindSceneView(vk.skinPipelineLayout);
 	vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)input->numIndexes, 1, 0, 0, 0);
 }
 
@@ -9931,6 +10282,7 @@ static void VK_Draw3DDiffuse(shaderCommands_t *input, const glIndex_t *indexes, 
 	VK_BindDescriptorSetsCached(vk.scenePipelineLayout, 1, &descriptorSet);
 
 	VK_BindArenaBuffers(vk.sceneVertexArenaBuffer, vk.sceneIndexArenaBuffer);
+	VK_BindSceneView(vk.scenePipelineLayout);
 	vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)numIndexes, 1, (uint32_t)(vk.sceneIndexArenaOffset / sizeof(uint32_t)), (int32_t)(vk.sceneVertexArenaOffset / sizeof(vk3DVertexN_t)), 0);
 
 	vk.sceneVertexArenaOffset += vertexBytes;
@@ -10232,6 +10584,7 @@ void VK_Draw3DIndexes(shaderCommands_t *input, const glIndex_t *indexes, int num
 		sets[0] = (VkDescriptorSet)image->vkDescriptorSet;
 		sets[1] = vk.softDepthDescriptor;
 		VK_BindDescriptorSetsCached(vk.sceneLMPipelineLayout, 2, sets);
+		VK_BindSceneView(vk.sceneLMPipelineLayout);
 	}
 	else
 	{
@@ -10239,6 +10592,7 @@ void VK_Draw3DIndexes(shaderCommands_t *input, const glIndex_t *indexes, int num
 
 		descriptorSet = (VkDescriptorSet)image->vkDescriptorSet;
 		VK_BindDescriptorSetsCached(vk.scenePipelineLayout, 1, &descriptorSet);
+		VK_BindSceneView(vk.scenePipelineLayout);
 	}
 
 	VK_BindArenaBuffers(vk.sceneVertexArenaBuffer, vk.sceneIndexArenaBuffer);
@@ -10329,6 +10683,7 @@ void VK_Draw3DTwoStage(shaderCommands_t *input, struct image_s *image0, struct i
 	VK_BindDescriptorSetsCached(vk.sceneLMPipelineLayout, 2, sets);
 
 	VK_BindArenaBuffers(vk.sceneVertexArenaBuffer, vk.sceneIndexArenaBuffer);
+	VK_BindSceneView(vk.sceneLMPipelineLayout);
 	vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)numIndexes, 1, (uint32_t)(vk.sceneIndexArenaOffset / sizeof(uint32_t)), (int32_t)(vk.sceneVertexArenaOffset / sizeof(vk3DVertex2_t)), 0);
 
 	vk.sceneVertexArenaOffset += vertexBytes;
@@ -10435,6 +10790,7 @@ void VK_Draw3DLightmapped(shaderCommands_t *input, struct image_s *base, struct 
 	VK_BindDescriptorSetsCached(vk.sceneLMPipelineLayout, 2, descriptorSets);
 
 	VK_BindArenaBuffers(vk.sceneVertexArenaBuffer, vk.sceneIndexArenaBuffer);
+	VK_BindSceneView(vk.sceneLMPipelineLayout);
 	vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)numIndexes, 1, (uint32_t)(vk.sceneIndexArenaOffset / sizeof(uint32_t)), (int32_t)(vk.sceneVertexArenaOffset / sizeof(vk3DVertexLM_t)), 0);
 
 	vk.sceneVertexArenaOffset += vertexBytes;
@@ -10515,6 +10871,7 @@ static void VK_DrawSceneRaw(VkPipeline pipeline, const vec4_t *xyz, int numVerte
 	VK_BindDescriptorSetsCached(vk.scenePipelineLayout, 1, &descriptorSet);
 
 	VK_BindArenaBuffers(vk.sceneVertexArenaBuffer, vk.sceneIndexArenaBuffer);
+	VK_BindSceneView(vk.scenePipelineLayout);
 	vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)numIndexes, 1, (uint32_t)(vk.sceneIndexArenaOffset / sizeof(uint32_t)), (int32_t)(vk.sceneVertexArenaOffset / sizeof(vk3DVertex_t)), 0);
 
 	vk.sceneVertexArenaOffset += vertexBytes;
@@ -10852,6 +11209,7 @@ void VK_DrawImmediate3D(const float (*xyz)[4], const byte (*colors)[4], const fl
 	VK_BindDescriptorSetsCached(vk.scenePipelineLayout, 1, &descriptorSet);
 
 	VK_BindArenaBuffers(vk.sceneVertexArenaBuffer, vk.sceneIndexArenaBuffer);
+	VK_BindSceneView(vk.scenePipelineLayout);
 	vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)numIndexes, 1, (uint32_t)(vk.sceneIndexArenaOffset / sizeof(uint32_t)), (int32_t)(vk.sceneVertexArenaOffset / sizeof(vk3DVertex_t)), 0);
 
 	vk.sceneVertexArenaOffset += vertexBytes;
