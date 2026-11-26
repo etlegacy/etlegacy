@@ -98,10 +98,9 @@
 // per-draw data of a merged model batch (tr3d_md3_bl.vert's ModelDraw)
 typedef struct
 {
-	float mvp[16];
-	float modelView[16];
+	float modelView[12];       // rows 1-3, as the push constants
 	float alphaTest[4];        // y: tcGen environment
-	float lightDir[4];         // lightDir, ambient, directed, lerp: push constant slots 48-63
+	float lightDir[4];         // lightDir, ambient, directed, lerp: push constant slots 16-31
 	float ambient[4];
 	float directed[4];
 	float lerp[4];
@@ -200,14 +199,17 @@ typedef struct
 #define VK_MESH_SIN_PAIRS         (FUNCTABLE_SIZE / 16)
 #define VK_MESH_TABLE_FLOATS      (2 * VK_MESH_SIN_PAIRS + 4 * NUMMDCVERTEXNORMALS)
 
-// Scene push constants: mat4 mvp, mat4 modelView, vec4 alphaTest, vec4
-// fogColor, vec4 fogParams, vec4 clipPlane (48 floats, every scene draw),
-// then vec4 colorMul, vec4 colorAdd (static world draws) or vec4 lightDir,
-// vec4 ambient, vec4 directed (VK_VERTS_DIFFUSE/SKIN/MD3 draws), then vec4
-// frame interpolation (VK_VERTS_MD3). GPU-skinned/animated draws use
-// alphaTest.y (the texEnv mode, unused there) as their tcGen environment flag
-// and ambient.w as the VK_MESH_* flags.
-#define VK_SCENE_PUSH_FLOATS      64
+// Scene push constants, at most 128 bytes (the least Vulkan guarantees):
+// vec4 modelView[3] (the model-view matrix's first three rows; the projection,
+// fog and clip plane are per view, vkViewData_t) and vec4 alphaTest (x alpha
+// test mode, y texEnv mode, zw 0) on every scene draw (16 floats), then the
+// path's own: vec4 colorMul, vec4 colorAdd (static world draws, foliage), vec4
+// lightDir, vec4 ambient, vec4 directed (VK_VERTS_DIFFUSE/SKIN/MD3 draws), then
+// vec4 frame interpolation (VK_VERTS_MD3), vec4 color, fogS, fogT, fogEye
+// (foliage fog), vec4 blend1 (two-stage), vec4 soft0, soft1 (soft particles).
+// GPU-skinned/animated draws use alphaTest.y (the texEnv mode, unused there)
+// as their tcGen environment flag and ambient.w as the VK_MESH_* flags.
+#define VK_SCENE_PUSH_FLOATS      32
 
 // Per-view scene data, descriptor set VK_VIEW_SET of every 3D pipeline layout
 // (the same index everywhere, as the fragment shaders are shared between the
@@ -515,7 +517,6 @@ typedef struct
 	// the GL->Vulkan clip-space correction (Y-flip + depth 0..1) baked in.
 	float projMatrix[16];
 	float modelMatrix[16];
-	float mvpMatrix[16];
 
 	// Current fog state, mirroring renderer1's glfogsettings
 	// (R_Fog()/R_FogOff() in tr_main.c call VK_SetFog()/VK_SetFogOff()
@@ -642,7 +643,7 @@ typedef struct
 	struct
 	{
 		VkPipeline pipeline;
-		float header[48];                                  // push constants up to the stage colors
+		float header[16];                                  // push constants up to the stage colors
 		uint32_t viewOffset;                               // view data entry (VK_CurrentViewOffset)
 	} wbKeys[VK_WB_MAX_KEYS];
 	int wbNumKeys;
@@ -676,7 +677,7 @@ typedef struct
 	{
 		VkPipeline pipeline;
 		VkBuffer vertexBuffer, indexBuffer;
-		float header[48];                                  // view state push constants (matrices, env flag zeroed)
+		float header[16];                                  // push constants without the per-draw ones (model-view, env flag zeroed)
 		uint32_t viewOffset;                               // view data entry (VK_CurrentViewOffset)
 	} mbKeys[VK_MB_MAX_KEYS];
 	int mbNumKeys;
@@ -1561,10 +1562,11 @@ static qboolean VK_CreateInstance(void)
 
 static qboolean VK_PickPhysicalDeviceAndQueues(void)
 {
-	// the largest push constant block: the scene pipelines' (the UI, gamma
-	// and compute blocks are smaller). Vulkan only guarantees 128 bytes, and
-	// on a device below this every scene pipeline is invalid: drivers fail
-	// to create them (VK_ERROR_UNKNOWN on Android) and the 3D view stays empty
+	// the largest push constant block: the scene pipelines' 128 bytes, the
+	// least Vulkan guarantees (the UI and gamma blocks are smaller, the cull
+	// compute block the same). On a device below this every scene pipeline
+	// would be invalid: drivers fail to create them (VK_ERROR_UNKNOWN on
+	// Android) and the 3D view stays empty
 	const uint32_t   pushConstantsNeeded = sizeof(float) * VK_SCENE_PUSH_FLOATS;
 	uint32_t         deviceCount = 0, i, q;
 	uint32_t         pushConstantsSkipped = 0;
@@ -5619,29 +5621,6 @@ static VkPipeline VK_GetScenePipeline(unsigned long stateBits, int cullType, qbo
 }
 
 /**
- * @brief Multiplies two column-major 4x4 matrices (GL convention: index =
- * col*4+row), out = a * b. `out` must not alias `a` or `b`.
- */
-static void VK_Mat4Mul(float *out, const float *a, const float *b)
-{
-	int c, r, k;
-
-	for (c = 0; c < 4; c++)
-	{
-		for (r = 0; r < 4; r++)
-		{
-			float sum = 0.0f;
-
-			for (k = 0; k < 4; k++)
-			{
-				sum += a[k * 4 + r] * b[c * 4 + k];
-			}
-			out[c * 4 + r] = sum;
-		}
-	}
-}
-
-/**
  * @brief Captures the engine's GL-convention projection matrix (called
  * from SetViewportAndScissor(), where renderer1 calls
  * glLoadMatrixf(backEnd.viewParms.projectionMatrix)) and bakes in the GL -> Vulkan
@@ -5666,7 +5645,6 @@ void VK_SetProjectionMatrix(const float *m)
 		vk.projMatrix[c * 4 + 3] = m[c * 4 + 3];
 	}
 
-	VK_Mat4Mul(vk.mvpMatrix, vk.projMatrix, vk.modelMatrix);
 	vk.viewDirty = qtrue;
 }
 
@@ -5690,7 +5668,6 @@ void VK_GetProjectionMatrix(float *m)
 void VK_SetRawProjectionMatrix(const float *m)
 {
 	Com_Memcpy(vk.projMatrix, m, sizeof(vk.projMatrix));
-	VK_Mat4Mul(vk.mvpMatrix, vk.projMatrix, vk.modelMatrix);
 	vk.viewDirty = qtrue;
 }
 
@@ -5698,12 +5675,11 @@ void VK_SetRawProjectionMatrix(const float *m)
  * @brief Captures the engine's GL-convention modelview matrix (called from
  * tr_backend.c where renderer1 calls
  * glLoadMatrixf(backEnd.orientation.modelMatrix) /
- * glLoadMatrixf(backEnd.viewParms.world.modelMatrix)) and recomputes the cached MVP used by VK_Draw3D*().
+ * glLoadMatrixf(backEnd.viewParms.world.modelMatrix)); VK_Draw3D*() push its first three rows.
  */
 void VK_SetModelViewMatrix(const float *m)
 {
 	Com_Memcpy(vk.modelMatrix, m, sizeof(vk.modelMatrix));
-	VK_Mat4Mul(vk.mvpMatrix, vk.projMatrix, vk.modelMatrix);
 }
 
 /**
@@ -9033,29 +9009,34 @@ static float VK_MultitextureEnvMode(const shaderCommands_t *input)
 }
 
 /**
- * @brief Fills the 48 push-constant floats shared by every scene draw
- * (matrices, alpha test, texenv mode, fog, clip plane).
+ * @brief Writes the model-view matrix's first three rows (the fourth is
+ * always 0 0 0 1) as the vec4 modelView[3] of the scene push constants.
+ */
+static void VK_ModelViewRows(float *dst, const float *m)
+{
+	int r;
+
+	for (r = 0; r < 3; r++)
+	{
+		dst[r * 4 + 0] = m[r];
+		dst[r * 4 + 1] = m[4 + r];
+		dst[r * 4 + 2] = m[8 + r];
+		dst[r * 4 + 3] = m[12 + r];
+	}
+}
+
+/**
+ * @brief Fills the 16 push-constant floats shared by every scene draw
+ * (model-view rows, alpha test, texenv mode). Projection, fog and the clip
+ * plane are in the view data (VK_BindSceneView).
  */
 static void VK_FillScenePushConstants(float *pushConstants, unsigned long stateBits, float texEnvMode)
 {
-	Com_Memcpy(pushConstants, vk.mvpMatrix, sizeof(vk.mvpMatrix));
-	Com_Memcpy(pushConstants + 16, vk.modelMatrix, sizeof(vk.modelMatrix));
-	pushConstants[32] = VK_AlphaTestMode(stateBits);
-	pushConstants[33] = texEnvMode;
-	pushConstants[34] = vk.fogExp ? 1.0f : 0.0f;
-	pushConstants[35] = vk.fogDensity;
-	pushConstants[36] = vk.fogColor[0];
-	pushConstants[37] = vk.fogColor[1];
-	pushConstants[38] = vk.fogColor[2];
-	pushConstants[39] = vk.fogColor[3];
-	pushConstants[40] = vk.fogEnabled ? 1.0f : 0.0f;
-	pushConstants[41] = vk.fogStart;
-	pushConstants[42] = vk.fogEnd;
-	pushConstants[43] = vk.clipPlaneEnabled ? 1.0f : 0.0f;
-	pushConstants[44] = vk.clipPlane[0];
-	pushConstants[45] = vk.clipPlane[1];
-	pushConstants[46] = vk.clipPlane[2];
-	pushConstants[47] = vk.clipPlane[3];
+	VK_ModelViewRows(pushConstants, vk.modelMatrix);
+	pushConstants[12] = VK_AlphaTestMode(stateBits);
+	pushConstants[13] = texEnvMode;
+	pushConstants[14] = 0.0f;
+	pushConstants[15] = 0.0f;
 }
 
 /**
@@ -9254,7 +9235,7 @@ static qboolean VK_BatchModelDraw(shaderCommands_t *input, VkPipeline pipeline, 
 {
 	const shaderStage_t *stage0 = input->shader ? input->shader->stages[0] : NULL;
 	vkModelDraw_t       *data;
-	float               header[48];
+	float               header[16];
 	uint32_t            viewOffset;
 	int                 k;
 
@@ -9274,10 +9255,10 @@ static qboolean VK_BatchModelDraw(shaderCommands_t *input, VkPipeline pipeline, 
 		VK_FlushModelBatch();
 	}
 
-	// view state only: the matrices and the env flag are per draw
+	// without the per-draw values: the model-view rows and the env flag
 	Com_Memcpy(header, pushConstants, sizeof(header));
-	Com_Memset(header, 0, 32 * sizeof(float));
-	header[33] = 0.0f;
+	Com_Memset(header, 0, 12 * sizeof(float));
+	header[13] = 0.0f;
 
 	if (input->vkSurfaceSerial != vk.mbSurfaceSerial || !vk.mbNumDraws)
 	{
@@ -9314,9 +9295,9 @@ static qboolean VK_BatchModelDraw(shaderCommands_t *input, VkPipeline pipeline, 
 	vk.mbDraws[vk.mbNumDraws].numIndexes = (unsigned int)input->numIndexes;
 	vk.mbDraws[vk.mbNumDraws].firstIndex = firstIndex;
 	data                                 = &vk.mbDraws[vk.mbNumDraws].data;
-	Com_Memcpy(data->mvp, pushConstants, 32 * sizeof(float));       // mvp, modelView
-	Com_Memcpy(data->alphaTest, pushConstants + 32, 4 * sizeof(float));
-	Com_Memcpy(data->lightDir, pushConstants + 48, 16 * sizeof(float)); // lightDir, ambient, directed, lerp
+	Com_Memcpy(data->modelView, pushConstants, 12 * sizeof(float));
+	Com_Memcpy(data->alphaTest, pushConstants + 12, 4 * sizeof(float));
+	Com_Memcpy(data->lightDir, pushConstants + 16, 16 * sizeof(float)); // lightDir, ambient, directed, lerp
 	Com_Memcpy(data->env, input->vkEnvParams, sizeof(data->env));
 	Com_Memcpy(data->ofs, ofs, sizeof(data->ofs));
 	data->ofs2[0] = ofs2x;
@@ -9580,8 +9561,8 @@ static qboolean VK_BatchWorldDraw(shaderCommands_t *input, VkPipeline pipeline, 
 	data->textures[1]                 = image1 ? VK_BindlessIndex(image1) : 0;
 	data->textures[2]                 = 0;
 	data->textures[3]                 = 0;
-	Com_Memcpy(data->colorMul, pushConstants + 48, 4 * sizeof(float));
-	Com_Memcpy(data->colorAdd, pushConstants + 52, 4 * sizeof(float));
+	Com_Memcpy(data->colorMul, pushConstants + 16, 4 * sizeof(float));
+	Com_Memcpy(data->colorAdd, pushConstants + 20, 4 * sizeof(float));
 	if (fog)
 	{
 		Com_Memcpy(data->fogS, fog, 12 * sizeof(float)); // fogS, fogT, fogEye
@@ -9611,7 +9592,7 @@ qboolean VK_WorldBatchOn(void)
 void VK_Draw3DStaticFog(shaderCommands_t *input, const image_t *fogImage, unsigned long stateBits, int cullType,
                         const vec4_t sVec, const vec4_t tVec, float eyeT, const byte *color)
 {
-	float      pushConstants[56];
+	float      pushConstants[24];
 	float      fog[12];
 	VkPipeline pipeline;
 	int        i;
@@ -9624,8 +9605,8 @@ void VK_Draw3DStaticFog(shaderCommands_t *input, const image_t *fogImage, unsign
 	VK_FillScenePushConstants(pushConstants, stateBits, 0.0f);
 	for (i = 0; i < 4; i++)
 	{
-		pushConstants[48 + i] = 0.0f;
-		pushConstants[52 + i] = color[i] / 255.0f;
+		pushConstants[16 + i] = 0.0f;
+		pushConstants[20 + i] = color[i] / 255.0f;
 		fog[i]                = sVec[i];
 		fog[4 + i]            = tVec[i];
 		fog[8 + i]            = 0.0f;
@@ -9658,7 +9639,7 @@ static void VK_Draw3DStatic(shaderCommands_t *input, int numIndexes, VkDescripto
 {
 	qboolean         lightmapped = (numSets == 2) ? qtrue : qfalse;
 	int              vertexSource;
-	float            pushConstants[56]; // 48 + colorMul + colorAdd
+	float            pushConstants[24]; // 16 + colorMul + colorAdd
 	VkPipeline       pipeline;
 	VkPipelineLayout layout;
 	unsigned int     dlightOffset = 0;
@@ -9731,7 +9712,7 @@ static void VK_Draw3DStatic(shaderCommands_t *input, int numIndexes, VkDescripto
 	}
 
 	VK_FillScenePushConstants(pushConstants, stateBits, lightmapped ? VK_MultitextureEnvMode(input) : 0.0f);
-	VK_StaticStageColor(input->vkStage, pushConstants + 48, pushConstants + 52);
+	VK_StaticStageColor(input->vkStage, pushConstants + 16, pushConstants + 20);
 
 	// GPU-culled group: merge into a multi-draw (bindless textures)
 	if (input->vkIndirect && vk.cullMaxBatchDraws && r_vkWorldBatch->integer && vertexSource != VK_VERTS_STATIC_DLIGHT)
@@ -9832,7 +9813,7 @@ static void VK_DrawFoliageInstances(const shaderCommands_t *input, const image_t
  */
 static void VK_Draw3DFoliage(shaderCommands_t *input, const image_t *image, unsigned long stateBits, int cullType)
 {
-	float      pushConstants[56]; // 48 + colorMul + colorAdd
+	float      pushConstants[24]; // 16 + colorMul + colorAdd
 	VkPipeline pipeline;
 
 	if (vk.staticWorldBuffer == VK_NULL_HANDLE || vk.foliageInstanceBuffer == VK_NULL_HANDLE || !input->vkNumFoliageDraws)
@@ -9848,7 +9829,7 @@ static void VK_Draw3DFoliage(shaderCommands_t *input, const image_t *image, unsi
 	}
 
 	VK_FillScenePushConstants(pushConstants, stateBits, 0.0f);
-	VK_StaticStageColor(input->vkStage, pushConstants + 48, pushConstants + 52);
+	VK_StaticStageColor(input->vkStage, pushConstants + 16, pushConstants + 20);
 
 	VK_BindPipelineCached(pipeline);
 	VK_PushConstantsCached(vk.skinPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
@@ -9864,7 +9845,7 @@ static void VK_Draw3DFoliage(shaderCommands_t *input, const image_t *image, unsi
 void VK_Draw3DFoliageFog(shaderCommands_t *input, const image_t *fogImage, unsigned long stateBits, int cullType,
                          const vec4_t sVec, const vec4_t tVec, float eyeT, const byte *color)
 {
-	float      pushConstants[64]; // 48 + color + fogS + fogT + fogEye
+	float      pushConstants[32]; // 16 + color + fogS + fogT + fogEye
 	VkPipeline pipeline;
 	int        i;
 
@@ -9885,12 +9866,12 @@ void VK_Draw3DFoliageFog(shaderCommands_t *input, const image_t *fogImage, unsig
 	VK_FillScenePushConstants(pushConstants, stateBits, 0.0f);
 	for (i = 0; i < 4; i++)
 	{
-		pushConstants[48 + i] = color[i] / 255.0f;
-		pushConstants[52 + i] = sVec[i];
-		pushConstants[56 + i] = tVec[i];
-		pushConstants[60 + i] = 0.0f;
+		pushConstants[16 + i] = color[i] / 255.0f;
+		pushConstants[20 + i] = sVec[i];
+		pushConstants[24 + i] = tVec[i];
+		pushConstants[28 + i] = 0.0f;
 	}
-	pushConstants[60] = eyeT;
+	pushConstants[28] = eyeT;
 
 	VK_BindPipelineCached(pipeline);
 	VK_PushConstantsCached(vk.skinPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
@@ -9900,7 +9881,7 @@ void VK_Draw3DFoliageFog(shaderCommands_t *input, const image_t *fogImage, unsig
 
 /**
  * @brief GPU-skinned MDM batch (tess.vkSkin, RB_MDM_SurfaceAnimGPU): the
- * stage's color for tr3d_skin.vert, in the diffuse lighting slots (48-59)
+ * stage's color for tr3d_skin.vert, in the diffuse lighting slots (16-27)
  * - rgbGen lightingDiffuse: the entity's lightDir/ambientLight/directedLight,
  *   as tr3d_diffuse.vert;
  * - constant rgb (identity, identityLighting, const, entity): lightDir 0,
@@ -9955,16 +9936,16 @@ static void VK_SkinStageColor(const shaderStage_t *stage, float *pushConstants)
 
 	for (i = 0; i < 3; i++)
 	{
-		pushConstants[48 + i] = diffuse ? ent->lightDir[i] : 0.0f;
-		pushConstants[52 + i] = diffuse ? ent->ambientLight[i] : (float)rgba[i];
-		pushConstants[56 + i] = diffuse ? ent->directedLight[i] : 0.0f;
+		pushConstants[16 + i] = diffuse ? ent->lightDir[i] : 0.0f;
+		pushConstants[20 + i] = diffuse ? ent->ambientLight[i] : (float)rgba[i];
+		pushConstants[24 + i] = diffuse ? ent->directedLight[i] : 0.0f;
 	}
-	pushConstants[51] = rgba[3] / 255.0f;
-	pushConstants[55] = 0.0f;
-	pushConstants[59] = 0.0f;
+	pushConstants[19] = rgba[3] / 255.0f;
+	pushConstants[23] = 0.0f;
+	pushConstants[27] = 0.0f;
 
 	// tcGen environment: texcoords from the batch's env params (set 2)
-	pushConstants[33] = (stage && stage->bundle[0].tcGen == TCGEN_ENVIRONMENT_MAPPED) ? 1.0f : 0.0f;
+	pushConstants[13] = (stage && stage->bundle[0].tcGen == TCGEN_ENVIRONMENT_MAPPED) ? 1.0f : 0.0f;
 
 	// fog pass (VK_Draw3DModelFog): the fog color as constant color, fog
 	// texcoords from the parameters in the env slots
@@ -9972,12 +9953,12 @@ static void VK_SkinStageColor(const shaderStage_t *stage, float *pushConstants)
 	{
 		for (i = 0; i < 3; i++)
 		{
-			pushConstants[48 + i] = 0.0f;
-			pushConstants[52 + i] = (float)vk.modelFogColor[i];
-			pushConstants[56 + i] = 0.0f;
+			pushConstants[16 + i] = 0.0f;
+			pushConstants[20 + i] = (float)vk.modelFogColor[i];
+			pushConstants[24 + i] = 0.0f;
 		}
-		pushConstants[51] = vk.modelFogColor[3] / 255.0f;
-		pushConstants[33] = 2.0f;
+		pushConstants[19] = vk.modelFogColor[3] / 255.0f;
+		pushConstants[13] = 2.0f;
 	}
 }
 
@@ -10001,7 +9982,7 @@ static void VK_Draw3DSkinned(shaderCommands_t *input, const image_t *image, unsi
 
 	VK_FillScenePushConstants(pushConstants, stateBits, 0.0f);
 	VK_SkinStageColor(input->vkStage, pushConstants);
-	pushConstants[60] = pushConstants[61] = pushConstants[62] = pushConstants[63] = 0.0f; // no frame interpolation
+	pushConstants[28] = pushConstants[29] = pushConstants[30] = pushConstants[31] = 0.0f; // no frame interpolation
 
 	// merge into a multi-draw (bindless textures, bones read in the shader)
 	if (vk.modelBatch && r_vkModelBatch->integer)
@@ -10094,11 +10075,11 @@ static void VK_Draw3DMesh(shaderCommands_t *input, const image_t *image, unsigne
 
 	VK_FillScenePushConstants(pushConstants, stateBits, 0.0f);
 	VK_SkinStageColor(input->vkStage, pushConstants);
-	pushConstants[55] = (float)input->vkMeshFlags;
-	pushConstants[60] = input->vkMeshLerp[0];
-	pushConstants[61] = input->vkMeshLerp[1];
-	pushConstants[62] = input->vkMeshLerp[2];
-	pushConstants[63] = input->vkMeshLerp[3];
+	pushConstants[23] = (float)input->vkMeshFlags;
+	pushConstants[28] = input->vkMeshLerp[0];
+	pushConstants[29] = input->vkMeshLerp[1];
+	pushConstants[30] = input->vkMeshLerp[2];
+	pushConstants[31] = input->vkMeshLerp[3];
 
 	// merge into a multi-draw (bindless textures, frames read in the shader)
 	if (vk.modelBatch && r_vkModelBatch->integer)
@@ -10265,18 +10246,18 @@ static void VK_Draw3DDiffuse(shaderCommands_t *input, const glIndex_t *indexes, 
 	VK_BindPipelineCached(pipeline);
 
 	VK_FillScenePushConstants(pushConstants, stateBits, 0.0f);
-	pushConstants[48] = ent->lightDir[0];
-	pushConstants[49] = ent->lightDir[1];
-	pushConstants[50] = ent->lightDir[2];
-	pushConstants[51] = 0.0f;
-	pushConstants[52] = ent->ambientLight[0];
-	pushConstants[53] = ent->ambientLight[1];
-	pushConstants[54] = ent->ambientLight[2];
-	pushConstants[55] = 0.0f;
-	pushConstants[56] = ent->directedLight[0];
-	pushConstants[57] = ent->directedLight[1];
-	pushConstants[58] = ent->directedLight[2];
-	pushConstants[59] = 0.0f;
+	pushConstants[16] = ent->lightDir[0];
+	pushConstants[17] = ent->lightDir[1];
+	pushConstants[18] = ent->lightDir[2];
+	pushConstants[19] = 0.0f;
+	pushConstants[20] = ent->ambientLight[0];
+	pushConstants[21] = ent->ambientLight[1];
+	pushConstants[22] = ent->ambientLight[2];
+	pushConstants[23] = 0.0f;
+	pushConstants[24] = ent->directedLight[0];
+	pushConstants[25] = ent->directedLight[1];
+	pushConstants[26] = ent->directedLight[2];
+	pushConstants[27] = 0.0f;
 	VK_PushConstantsCached(vk.scenePipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
 
 	VK_BindDescriptorSetsCached(vk.scenePipelineLayout, 1, &descriptorSet);
@@ -10467,7 +10448,7 @@ void VK_Draw3DIndexes(shaderCommands_t *input, const glIndex_t *indexes, int num
 	VkDeviceSize    vertexBytes, indexBytes;
 	vk3DVertex_t    *dstVerts;
 	uint32_t        *dstIndexes;
-	float           pushConstants[56];
+	float           pushConstants[24];
 	VkPipeline      pipeline;
 	VkDescriptorSet descriptorSet;
 	int             softMode;
@@ -10578,8 +10559,8 @@ void VK_Draw3DIndexes(shaderCommands_t *input, const glIndex_t *indexes, int num
 	{
 		VkDescriptorSet sets[2];
 
-		VK_FillSoftParticleConstants(pushConstants + 48, softMode);
-		VK_PushConstantsCached(vk.sceneLMPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, 56 * sizeof(float));
+		VK_FillSoftParticleConstants(pushConstants + 16, softMode);
+		VK_PushConstantsCached(vk.sceneLMPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, 24 * sizeof(float));
 
 		sets[0] = (VkDescriptorSet)image->vkDescriptorSet;
 		sets[1] = vk.softDepthDescriptor;
@@ -10588,7 +10569,7 @@ void VK_Draw3DIndexes(shaderCommands_t *input, const glIndex_t *indexes, int num
 	}
 	else
 	{
-		VK_PushConstantsCached(vk.scenePipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, 48 * sizeof(float));
+		VK_PushConstantsCached(vk.scenePipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, 16 * sizeof(float));
 
 		descriptorSet = (VkDescriptorSet)image->vkDescriptorSet;
 		VK_BindDescriptorSetsCached(vk.scenePipelineLayout, 1, &descriptorSet);
@@ -10608,7 +10589,7 @@ void VK_Draw3DTwoStage(shaderCommands_t *input, struct image_s *image0, struct i
 	int             numVertexes = input->numVertexes, numIndexes = input->numIndexes, i;
 	VkDeviceSize    vertexBytes, indexBytes;
 	vk3DVertex2_t   *dstVerts;
-	float           pushConstants[56]; // 48 + blend1
+	float           pushConstants[24]; // 16 + blend1
 	VkPipeline      pipeline;
 	VkDescriptorSet sets[2];
 
@@ -10671,11 +10652,11 @@ void VK_Draw3DTwoStage(shaderCommands_t *input, struct image_s *image0, struct i
 	VK_BindPipelineCached(pipeline);
 
 	VK_FillScenePushConstants(pushConstants, stateBits0, 0.0f);
-	pushConstants[48] = (float)(blendBits1 & GLS_SRCBLEND_BITS);
-	pushConstants[49] = (float)((blendBits1 & GLS_DSTBLEND_BITS) >> 4);
-	pushConstants[50] = 0.0f;
-	pushConstants[51] = 0.0f;
-	pushConstants[52] = pushConstants[53] = pushConstants[54] = pushConstants[55] = 0.0f;
+	pushConstants[16] = (float)(blendBits1 & GLS_SRCBLEND_BITS);
+	pushConstants[17] = (float)((blendBits1 & GLS_DSTBLEND_BITS) >> 4);
+	pushConstants[18] = 0.0f;
+	pushConstants[19] = 0.0f;
+	pushConstants[20] = pushConstants[21] = pushConstants[22] = pushConstants[23] = 0.0f;
 	VK_PushConstantsCached(vk.sceneLMPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
 
 	sets[0] = (VkDescriptorSet)image0->vkDescriptorSet;
@@ -10703,7 +10684,7 @@ void VK_Draw3DLightmapped(shaderCommands_t *input, struct image_s *base, struct 
 	VkDeviceSize    vertexBytes, indexBytes;
 	vk3DVertexLM_t  *dstVerts;
 	uint32_t        *dstIndexes;
-	float           pushConstants[48];
+	float           pushConstants[16];
 	VkPipeline      pipeline;
 	VkDescriptorSet descriptorSets[2];
 
@@ -10809,14 +10790,17 @@ int VK_StencilBits(void)
 
 /**
  * @brief Uploads raw positions with one constant color and
- * draws them with the given (special) scene pipeline, white texture.
+ * draws them with the given (special) scene pipeline, white texture. Its own
+ * view data entry: the given projection, no fog, the portal clip plane only
+ * with useClip.
  */
 static void VK_DrawSceneRaw(VkPipeline pipeline, const vec4_t *xyz, int numVertexes, const byte *color,
-                            const glIndex_t *indexes, int numIndexes, const float *mvp, const float *modelView, qboolean useClip)
+                            const glIndex_t *indexes, int numIndexes, const float *projection, const float *modelView, qboolean useClip)
 {
 	VkDeviceSize    vertexBytes, indexBytes;
 	vk3DVertex_t    *dstVerts;
-	float           pushConstants[48];
+	float           pushConstants[16];
+	vkViewData_t    view;
 	VkDescriptorSet descriptorSet;
 	int             i;
 
@@ -10854,16 +10838,18 @@ static void VK_DrawSceneRaw(VkPipeline pipeline, const vec4_t *xyz, int numVerte
 
 	VK_BindPipelineCached(pipeline);
 
+	// no alpha test, no fog, the portal clip plane only if asked for
 	Com_Memset(pushConstants, 0, sizeof(pushConstants));
-	Com_Memcpy(pushConstants, mvp, 16 * sizeof(float));
-	Com_Memcpy(pushConstants + 16, modelView, 16 * sizeof(float));
+	VK_ModelViewRows(pushConstants, modelView);
+	Com_Memset(&view, 0, sizeof(view));
+	Com_Memcpy(view.projection, projection, sizeof(view.projection));
 	if (useClip && vk.clipPlaneEnabled)
 	{
-		pushConstants[43] = 1.0f;
-		pushConstants[44] = vk.clipPlane[0];
-		pushConstants[45] = vk.clipPlane[1];
-		pushConstants[46] = vk.clipPlane[2];
-		pushConstants[47] = vk.clipPlane[3];
+		Com_Memcpy(view.clipPlane, vk.clipPlane, sizeof(view.clipPlane));
+	}
+	else
+	{
+		view.clipPlane[3] = 1.0f;
 	}
 	VK_PushConstantsCached(vk.scenePipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
 
@@ -10871,7 +10857,7 @@ static void VK_DrawSceneRaw(VkPipeline pipeline, const vec4_t *xyz, int numVerte
 	VK_BindDescriptorSetsCached(vk.scenePipelineLayout, 1, &descriptorSet);
 
 	VK_BindArenaBuffers(vk.sceneVertexArenaBuffer, vk.sceneIndexArenaBuffer);
-	VK_BindSceneView(vk.scenePipelineLayout);
+	VK_BindViewData(vk.scenePipelineLayout, VK_ViewDataOffset(&view));
 	vkCmdDrawIndexed(vk.commandBuffer, (uint32_t)numIndexes, 1, (uint32_t)(vk.sceneIndexArenaOffset / sizeof(uint32_t)), (int32_t)(vk.sceneVertexArenaOffset / sizeof(vk3DVertex_t)), 0);
 
 	vk.sceneVertexArenaOffset += vertexBytes;
@@ -10897,7 +10883,7 @@ void VK_DrawShadowVolume(const vec4_t *xyz, int numVertexes, const glIndex_t *in
 	pipeline = VK_GetScenePipeline(GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO, cullType, qfalse, qfalse,
 	                               increment ? VK_SPECIAL_SHADOW_INCR : VK_SPECIAL_SHADOW_DECR);
 
-	VK_DrawSceneRaw(pipeline, xyz, numVertexes, color, indexes, numIndexes, vk.mvpMatrix, vk.modelMatrix, qtrue);
+	VK_DrawSceneRaw(pipeline, xyz, numVertexes, color, indexes, numIndexes, vk.projMatrix, vk.modelMatrix, qtrue);
 }
 
 /**
@@ -11132,7 +11118,7 @@ void VK_DrawImmediate3D(const float (*xyz)[4], const byte (*colors)[4], const fl
 {
 	VkDeviceSize    vertexBytes, indexBytes;
 	vk3DVertex_t    *dstVerts;
-	float           pushConstants[48];
+	float           pushConstants[16];
 	VkDescriptorSet descriptorSet;
 	VkPipeline      pipeline;
 	int             i;
@@ -11185,24 +11171,7 @@ void VK_DrawImmediate3D(const float (*xyz)[4], const byte (*colors)[4], const fl
 
 	VK_BindPipelineCached(pipeline);
 
-	Com_Memcpy(pushConstants, vk.mvpMatrix, sizeof(vk.mvpMatrix));
-	Com_Memcpy(pushConstants + 16, vk.modelMatrix, sizeof(vk.modelMatrix));
-	pushConstants[32] = VK_AlphaTestMode(stateBits);
-	pushConstants[33] = 0.0f;
-	pushConstants[34] = vk.fogExp ? 1.0f : 0.0f;
-	pushConstants[35] = vk.fogDensity;
-	pushConstants[36] = vk.fogColor[0];
-	pushConstants[37] = vk.fogColor[1];
-	pushConstants[38] = vk.fogColor[2];
-	pushConstants[39] = vk.fogColor[3];
-	pushConstants[40] = vk.fogEnabled ? 1.0f : 0.0f;
-	pushConstants[41] = vk.fogStart;
-	pushConstants[42] = vk.fogEnd;
-	pushConstants[43] = vk.clipPlaneEnabled ? 1.0f : 0.0f;
-	pushConstants[44] = vk.clipPlane[0];
-	pushConstants[45] = vk.clipPlane[1];
-	pushConstants[46] = vk.clipPlane[2];
-	pushConstants[47] = vk.clipPlane[3];
+	VK_FillScenePushConstants(pushConstants, stateBits, 0.0f);
 	VK_PushConstantsCached(vk.scenePipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
 
 	descriptorSet = (VkDescriptorSet)image->vkDescriptorSet;

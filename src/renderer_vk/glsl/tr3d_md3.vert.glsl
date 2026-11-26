@@ -25,17 +25,22 @@
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest; // y: 1 tcGen environment, 2 fog pass
-	vec4 fogColor;
-	vec4 fogParams;
-	vec4 clipPlane;
 	vec4 lightDir;  // entity lightDir (model space), w = stage alpha
 	vec4 ambient;   // entity ambientLight or constant color (0..255), w = flags
 	vec4 directed;  // entity directedLight (0..255)
 	vec4 lerp;      // newXyzScale, oldXyzScale, newNormalScale, oldNormalScale (< 0: no interpolation)
 } pc;
+
+// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
+layout(set = 3, binding = 0) uniform ViewData
+{
+	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
+	vec4 fogColor;   // rgb, w: density (exponential fog)
+	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
+	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
+} view;
 
 // tr.sinTable[16 * k] and [16 * k - 1] as 256 pairs, then r_anormals
 layout(set = 1, binding = 0) uniform MeshTables
@@ -96,6 +101,9 @@ float Dot3(vec3 a, vec3 b)
 
 	return d;
 }
+
+// every pass computes the position the same way (depthFunc equal stages)
+invariant gl_Position;
 
 void main()
 {
@@ -184,7 +192,8 @@ void main()
 		fragUV = inUV;
 	}
 
-	gl_Position  = pc.mvp * vec4(pos, 1.0);
-	fragEyePos   = (pc.modelView * vec4(pos, 1.0)).xyz;
+	precise vec3 eyePos = vec3(dot(pc.modelView[0], vec4(pos, 1.0)), dot(pc.modelView[1], vec4(pos, 1.0)), dot(pc.modelView[2], vec4(pos, 1.0)));
+	gl_Position  = view.projection * vec4(eyePos, 1.0);
+	fragEyePos   = eyePos;
 	fragFogDepth = -fragEyePos.z;
 }

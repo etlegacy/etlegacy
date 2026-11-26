@@ -13,14 +13,19 @@ layout(set = 1, binding = 0) uniform sampler2D uTexture1;
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
-	vec4 alphaTest; // z: fog mode 0=linear, 1=exp (GL_EXP); w: fog density (exp)
-	vec4 fogColor;
-	vec4 fogParams; // x: fog enabled, y: start, z: end, w: clip plane enabled
-	vec4 clipPlane;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
+	vec4 alphaTest; // unused here (layout parity with tr3d.frag)
 	vec4 blend1;    // stage 1 blendFunc: x = GLS_SRCBLEND_*, y = GLS_DSTBLEND_* >> 4
 } pc;
+
+// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
+layout(set = 3, binding = 0) uniform ViewData
+{
+	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
+	vec4 fogColor;   // rgb, w: density (exponential fog)
+	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
+	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
+} view;
 
 layout(location = 0) in vec2 fragUV0;
 layout(location = 1) in vec2 fragUV1;
@@ -35,21 +40,21 @@ vec4 Fog(vec4 color)
 {
 	float fogFactor;
 
-	if (pc.fogParams.x < 0.5)
+	if (view.fogParams.x < 0.5)
 	{
 		return color;
 	}
 
-	if (pc.alphaTest.z > 0.5)
+	if (view.fogParams.w > 0.5)
 	{
-		fogFactor = clamp(exp(-pc.alphaTest.w * fragFogDepth), 0.0, 1.0);
+		fogFactor = clamp(exp(-view.fogColor.w * fragFogDepth), 0.0, 1.0);
 	}
 	else
 	{
-		fogFactor = clamp((pc.fogParams.z - fragFogDepth) / max(pc.fogParams.z - pc.fogParams.y, 0.001), 0.0, 1.0);
+		fogFactor = clamp((view.fogParams.z - fragFogDepth) / max(view.fogParams.z - view.fogParams.y, 0.001), 0.0, 1.0);
 	}
 
-	return vec4(mix(pc.fogColor.rgb, color.rgb, fogFactor), color.a);
+	return vec4(mix(view.fogColor.rgb, color.rgb, fogFactor), color.a);
 }
 
 // GLS_SRCBLEND_* (1 ZERO, 2 ONE, 3 DST_COLOR, 4 ONE_MINUS_DST_COLOR,
@@ -93,12 +98,9 @@ void main()
 	vec4 dst = clamp(Fog(texture(uTexture0, fragUV0) * fragColor0), 0.0, 1.0);
 	vec4 src = clamp(Fog(texture(uTexture1, fragUV1) * fragColor1), 0.0, 1.0); // clamped before blending, as for UNORM targets
 
-	if (pc.fogParams.w > 0.5)
+	if (dot(fragEyePos, view.clipPlane.xyz) + view.clipPlane.w < 0.0)
 	{
-		if (dot(fragEyePos, pc.clipPlane.xyz) + pc.clipPlane.w < 0.0)
-		{
-			discard;
-		}
+		discard;
 	}
 
 	outColor = src * SrcFactor(int(pc.blend1.x), src, dst) + dst * DstFactor(int(pc.blend1.y), src, dst);

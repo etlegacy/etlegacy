@@ -10,15 +10,20 @@
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest;
-	vec4 fogColor;
-	vec4 fogParams;
-	vec4 clipPlane;
 	vec4 colorMul;
 	vec4 colorAdd;
 } pc;
+
+// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
+layout(set = 3, binding = 0) uniform ViewData
+{
+	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
+	vec4 fogColor;   // rgb, w: density (exponential fog)
+	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
+	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
+} view;
 
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec2 inUV;
@@ -96,6 +101,9 @@ bool FoliageInstanceColor(out vec4 color)
 	return true;
 }
 
+// every pass computes the position the same way (depthFunc equal stages)
+invariant gl_Position;
+
 void main()
 {
 	precise vec3 pos = inPos + inOrigin;
@@ -111,9 +119,10 @@ void main()
 		return;
 	}
 
-	gl_Position  = pc.mvp * vec4(pos, 1.0);
+	precise vec3 eyePos = vec3(dot(pc.modelView[0], vec4(pos, 1.0)), dot(pc.modelView[1], vec4(pos, 1.0)), dot(pc.modelView[2], vec4(pos, 1.0)));
+	gl_Position  = view.projection * vec4(eyePos, 1.0);
 	fragUV       = inUV;
 	fragColor    = color * pc.colorMul + pc.colorAdd;
-	fragEyePos   = (pc.modelView * vec4(pos, 1.0)).xyz;
+	fragEyePos   = eyePos;
 	fragFogDepth = -fragEyePos.z;
 }
