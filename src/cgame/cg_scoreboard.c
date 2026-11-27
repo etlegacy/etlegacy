@@ -950,7 +950,6 @@ static int WM_DrawInfoLine(int x, int y)
 {
 	float      w = 360.f;
 	const char *s;
-	vec4_t     color;
 
 	if (cgs.gamestate != GS_INTERMISSION)
 	{
@@ -1000,12 +999,12 @@ static int WM_DrawInfoLine(int x, int y)
 		s = CG_TranslateString(s);
 	}
 
-	CG_FillRect(Ccg_WideX(x) - w * 0.5f, y, w, 20, color);
-	CG_DrawRect_FixedBorder(Ccg_WideX(x) - w * 0.5f, y, w, 20, 1, color);
+	CG_FillRect(Ccg_WideX(x) - w * 0.5f, y, w, 20, SB_bg2);
+	CG_DrawRect_FixedBorder(Ccg_WideX(x) - w * 0.5f, y, w, 20, 1, SB_border);
 
 	w = CG_Text_Width_Ext(s, 0.25f, 0, FONT_HEADER);
 
-	CG_Text_Paint_Ext(Ccg_WideX(x) - w * 0.5f, y + 15, 0.25f, 0.25f, color, s, 0, 0, 0, FONT_HEADER);
+	CG_Text_Paint_Ext(Ccg_WideX(x) - w * 0.5f, y + 15, 0.25f, 0.25f, SB_text, s, 0, 0, 0, FONT_HEADER);
 
 	return y + INFO_LINE_HEIGHT + 6;
 }
