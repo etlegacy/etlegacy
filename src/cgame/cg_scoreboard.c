@@ -33,6 +33,7 @@
  * @brief Draw the scoreboard on top of the game screen
  */
 
+#include "cg_cvars.h"
 #include "cg_local.h"
 
 #include <math.h>
@@ -574,61 +575,63 @@ static qboolean WM_DrawClientScore_Authenticated(int x, int y, float fade, const
 #endif
 }
 
-static int WM_DrawClientScore_PlayerIcons(int x, int y, float fade, const clientInfo_t *ci, const score_t *score)
+static qboolean WM_DrawClientScore_PlayerIcons(int x, int y, float fade, const clientInfo_t *ci, const score_t *score)
 {
-	int   drawnIcons = 0;
-	float alpha[4]   = { 1.f, 1.f, 1.f, fade };
+	qhandle_t icon     = -1;
+	float     alpha[4] = { 1.f, 1.f, 1.f, fade };
 
 	trap_R_SetColor(alpha);
 
 	// ready icon
 	if ((score->scoreflags & 1) && cgs.gamestate != GS_PLAYING)
 	{
-		CG_DrawPic(x - 1, y - 9, 10, 10, cgs.media.readyShader);
-		x += 12;
-		drawnIcons++;
+		icon = cgs.media.readyShader;
+	}
+	else if (cgs.gamestate != GS_INTERMISSION)
+	{
+		// objective icon
+		if (ci->powerups & ((1 << PW_REDFLAG) | (1 << PW_BLUEFLAG)))
+		{
+			icon = cgs.media.objectiveShader;
+		}
+		// skull icon on LMS (no life left)
+		else if (score->respawnsLeft == -2)
+		{
+			icon = cgs.media.scoreEliminatedShader;
+		}
+		// apply only if on the same team
+		else if (cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR && ci->team == cgs.clientinfo[cg.clientNum].team)
+		{
+			// disguise
+			if (ci->powerups & (1 << PW_OPS_DISGUISED))
+			{
+				icon = ci->team == TEAM_AXIS ? cgs.media.alliedUniformShader : cgs.media.axisUniformShader;
+			}
+			// invulnerability
+			else if (cgs.clientinfo[score->client].health > 0 && (ci->powerups & (1 << PW_INVULNERABLE)))
+			{
+				icon = cgs.media.spawnInvincibleShader;
+			}
+			// skull icon
+			else if (cgs.clientinfo[score->client].health == -1)
+			{
+				icon = cgs.media.scoreEliminatedShader;
+			}
+			else if (cgs.clientinfo[score->client].health == 0)
+			{
+				icon = cgs.media.medicIcon;
+			}
+		}
 	}
 
-	// objective icon
-	if (ci->powerups & ((1 << PW_REDFLAG) | (1 << PW_BLUEFLAG)) && cgs.gamestate != GS_INTERMISSION)
+	if (icon != -1)
 	{
-		CG_DrawPic(x - 1, y - 9, 10, 10, cgs.media.objectiveShader);
-		x += 12;
-		drawnIcons++;
-	}
-	// disguise
-	else if (cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR && ci->team == cgs.clientinfo[cg.clientNum].team
-	         && (ci->powerups & (1 << PW_OPS_DISGUISED)) && cgs.gamestate != GS_INTERMISSION)
-	{
-		CG_DrawPic(x - 1, y - 9, 10, 10, ci->team == TEAM_AXIS ? cgs.media.alliedUniformShader : cgs.media.axisUniformShader);
-		x += 12;
-		drawnIcons++;
-	}
-	// invulnerability
-	else if (cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR && ci->team == cgs.clientinfo[cg.clientNum].team
-	         && cgs.clientinfo[score->client].health > 0 && (ci->powerups & (1 << PW_INVULNERABLE)) && cgs.gamestate != GS_INTERMISSION)
-	{
-		CG_DrawPic(x - 1, y - 9, 10, 10, cgs.media.spawnInvincibleShader);
-		x += 12;
-		drawnIcons++;
-	}
-
-	// skull icon
-	if (score->respawnsLeft == -2 || (cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR && ci->team == cgs.clientinfo[cg.clientNum].team && cgs.clientinfo[score->client].health == -1))
-	{
-		CG_DrawPic(x - 1, y - 9, 10, 10, cgs.media.scoreEliminatedShader);
-		drawnIcons++;
-	}
-	else if (cgs.clientinfo[cg.clientNum].team != TEAM_SPECTATOR && ci->team == cgs.clientinfo[cg.clientNum].team
-	         && cgs.clientinfo[score->client].health == 0 && cgs.gamestate != GS_INTERMISSION)
-	{
-		CG_DrawPic(x - 1, y - 9, 10, 10, cgs.media.medicIcon);
-		drawnIcons++;
+		CG_DrawPic(x - 1, y - 9, 10, 10, icon);
 	}
 
 	trap_R_SetColor(NULL);
 
-	return drawnIcons;
+	return icon != -1;
 }
 
 static void WM_DrawClientScore_Medals(int x, int y, float scaleX, float scaleY, float fade, const clientInfo_t *ci, int maxchars)
@@ -795,12 +798,19 @@ static void WM_DrawClientScore_Spectator(int x, int y, float scaleX, float scale
 static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, const clientInfo_t *ci,
                                       const score_t *score, float fade, int rowHeight, int maxchars, qboolean livesleft)
 {
-	int    drawnIcons  = 0;
 	int    playerWidth = 0;
 	vec4_t color;
 
 	Vector4Copy(colorWhite, color);
 	color[3] = fade;
+
+	// force powerup icons columns to be displayed
+	if (WM_DrawClientScore_PlayerIcons(x, y, fade, ci, score) || cg_alignPowerupScorboard.integer)
+	{
+		playerWidth += 15;
+		x           += 15;
+		maxchars    -= 2;
+	}
 
 	if (WM_DrawClientScore_Flag(x, y, rowHeight, fade, ci, score))
 	{
@@ -814,13 +824,7 @@ static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, 
 		playerWidth += 12;
 		x           += 12;
 		maxchars    -= 2;
-		drawnIcons++;
 	}
-
-	drawnIcons  += WM_DrawClientScore_PlayerIcons(x, y, fade, ci, score);
-	playerWidth += drawnIcons * 12;
-	x           += drawnIcons * 12;
-	maxchars    -= drawnIcons * 2;
 
 	// draw name
 	CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, ci->name, 0, maxchars, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
@@ -838,10 +842,8 @@ static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, 
 	}
 
 	// allow MV clients see the class of its merged client's on the scoreboard
-	if ((team_t)cg.snap->ps.persistant[PERS_TEAM] == ci->team || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR || cgs.clientinfo[cg.clientNum].team == TEAM_SPECTATOR || cg.snap->ps.pm_type == PM_INTERMISSION
-		#ifdef FEATURE_MULTIVIEW
-	    || CG_mvMergedClientLocate(score->client)
-#endif
+	if ((team_t)cg.snap->ps.persistant[PERS_TEAM] == ci->team || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR
+	    || cgs.clientinfo[cg.clientNum].team == TEAM_SPECTATOR || cg.snap->ps.pm_type == PM_INTERMISSION
 	    )
 	{
 		trap_R_SetColor(color);
@@ -1139,8 +1141,6 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade)
 
 	y += 19;
 
-	tempx = x;
-
 	Vector4Copy(SB_bg2, hcolor);
 	hcolor[3] *= fade;
 	CG_FillRect(x - 5, y, width + 5, TEAMS_SUB_HEADER_HEIGHT, hcolor);
@@ -1153,9 +1153,11 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade)
 	Vector4Copy(colorWhite, hcolor);
 	hcolor[3] *= fade;
 
+	tempx = cg_alignPowerupScorboard.integer ? 12 : 0;
+
 	// draw player info headings
-	CG_Text_Paint_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("Name"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
-	tempx += INFO_PLAYER_WIDTH;
+	CG_Text_Paint_Ext(x + tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("Name"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+	tempx = x + INFO_PLAYER_WIDTH;
 
 	// add some extra space when not showing lives in non-LMS
 	if (cg_gameType.integer != GT_WOLF_LMS && !livesleft)
@@ -1163,7 +1165,11 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade)
 		tempx += INFO_LIVES_WIDTH;
 	}
 
-	CG_Text_Paint_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("C R"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+	if ((team_t)cg.snap->ps.persistant[PERS_TEAM] == team || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR
+	    || cgs.clientinfo[cg.clientNum].team == TEAM_SPECTATOR || cg.snap->ps.pm_type == PM_INTERMISSION)
+	{
+		CG_Text_Paint_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("C R"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+	}
 	tempx += INFO_CLASS_WIDTH;
 
 	// subtract distance from border
