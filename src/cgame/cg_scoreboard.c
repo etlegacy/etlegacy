@@ -505,30 +505,6 @@ int SkillNumForClass(int classNum)
 	}
 }
 
-/**
- * @brief Real printable charater count
- * @param[in] str
- * @return
- */
-int CG_drawStrlen(const char *str)
-{
-	int cnt = 0;
-
-	while (*str)
-	{
-		if (Q_IsColorString(str))
-		{
-			str += 2;
-		}
-		else
-		{
-			cnt++;
-			str++;
-		}
-	}
-	return(cnt);
-}
-
 static void WM_DrawClientScore_Highlight(int x, int y, int rowHeight, float fade, const score_t *score)
 {
 	vec4_t hcolor;
@@ -634,12 +610,11 @@ static qboolean WM_DrawClientScore_PlayerIcons(int x, int y, float fade, const c
 	return icon != -1;
 }
 
-static void WM_DrawClientScore_Medals(int x, int y, float scaleX, float scaleY, float fade, const clientInfo_t *ci, int maxchars)
+static void WM_DrawClientScore_Medals(int x, int y, int w, float scaleX, float scaleY, float fade, const clientInfo_t *ci)
 {
 	int  i;
-	char buf[64];
+	char buf[64] = { 0 };
 
-	buf[0] = '\0';
 	for (i = 0; i < SK_NUM_SKILLS; i++)
 	{
 		int j;
@@ -647,16 +622,15 @@ static void WM_DrawClientScore_Medals(int x, int y, float scaleX, float scaleY, 
 		{
 			Q_strcat(buf, sizeof(buf), va("^%c%c", COLOR_RED + i, GetSkillTableData(i)->skillNames[0]));
 		}
-		maxchars--;
 	}
 
-	// CG_Text_Paint_Ext will draw everything if maxchars <= 0
-	if (maxchars > 0)
+	// CG_Text_Paint_Ext will draw everything if fit to the remaining space
+	if (CG_Text_Width_Ext(buf, scaleX, 0, FONT_TEXT) <= w)
 	{
 		vec4_t color;
 		Vector4Copy(colorWhite, color);
 		color[3] = fade;
-		CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, buf, 0, maxchars, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+		CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, buf, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
 	}
 }
 
@@ -727,12 +701,13 @@ static void WM_DrawClientScore_LivesLeft(int x, int y, float scaleX, float scale
 }
 
 static void WM_DrawClientScore_Spectator(int x, int y, float scaleX, float scaleY, const clientInfo_t *ci,
-                                         const score_t *score, float fade, float rowHeight, int maxchars, qboolean livesleft)
+                                         const score_t *score, float fade, float rowHeight, qboolean livesleft)
 {
 	const char *s;
 	const char *p;
 	int        playerWidth = 0;
 	vec4_t     color;
+	int        maxChars;
 
 	Vector4Copy(colorWhite, color);
 	color[3] = fade;
@@ -741,21 +716,21 @@ static void WM_DrawClientScore_Spectator(int x, int y, float scaleX, float scale
 	{
 		playerWidth += 15;
 		x           += 15;
-		maxchars    -= 2;
 	}
 
 	if (WM_DrawClientScore_Authenticated(x, y, fade, ci))
 	{
 		playerWidth += 12;
 		x           += 12;
-		maxchars    -= 2;
 	}
 
 	// draw name
-	CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, ci->name, 0, maxchars, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
-	maxchars -= CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
+	maxChars = CG_MaxCharsForWidth(ci->name, scaleX, FONT_TEXT, INFO_PLAYER_WIDTH - playerWidth);
+	CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, ci->name, 0, maxChars, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+	playerWidth += CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
+	x           += CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
 
-	WM_DrawClientScore_Medals(x + (CG_drawStrlen(ci->name) * 8 + 8), y, scaleX, scaleY, fade, ci, maxchars);
+	WM_DrawClientScore_Medals(x + 8, y, INFO_PLAYER_WIDTH - playerWidth, scaleX, scaleY, fade, ci);
 
 	x -= playerWidth;
 	x += INFO_PLAYER_WIDTH;
@@ -796,10 +771,11 @@ static void WM_DrawClientScore_Spectator(int x, int y, float scaleX, float scale
 }
 
 static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, const clientInfo_t *ci,
-                                      const score_t *score, float fade, int rowHeight, int maxchars, qboolean livesleft)
+                                      const score_t *score, float fade, int rowHeight, qboolean livesleft)
 {
 	int    playerWidth = 0;
 	vec4_t color;
+	int    maxChars;
 
 	Vector4Copy(colorWhite, color);
 	color[3] = fade;
@@ -809,28 +785,27 @@ static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, 
 	{
 		playerWidth += 15;
 		x           += 15;
-		maxchars    -= 2;
 	}
 
 	if (WM_DrawClientScore_Flag(x, y, rowHeight, fade, ci, score))
 	{
 		playerWidth += 15;
 		x           += 15;
-		maxchars    -= 2;
 	}
 
 	if (WM_DrawClientScore_Authenticated(x, y, fade, ci))
 	{
 		playerWidth += 12;
 		x           += 12;
-		maxchars    -= 2;
 	}
 
 	// draw name
-	CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, ci->name, 0, maxchars, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
-	maxchars -= CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
+	maxChars = CG_MaxCharsForWidth(ci->name, scaleX, FONT_TEXT, INFO_PLAYER_WIDTH - playerWidth);
+	CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, ci->name, 0, maxChars, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+	playerWidth += CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
+	x           += CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
 
-	WM_DrawClientScore_Medals(x + (CG_drawStrlen(ci->name) * 8 + 8), y, scaleX, scaleY, fade, ci, maxchars);
+	WM_DrawClientScore_Medals(x + 8, y, INFO_PLAYER_WIDTH - playerWidth, scaleX, scaleY, fade, ci);
 
 	x -= playerWidth;
 	x += INFO_PLAYER_WIDTH;
@@ -896,29 +871,22 @@ static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, 
  */
 static void WM_DrawClientScore(int x, int y, int rowHeight, score_t *score, float fade, qboolean livesleft)
 {
-	int          maxchars = 16;
-	float        scaleX   = rowHeight / 66.66f; //= 0.24f;
-	float        scaleY   = rowHeight / 57.14f; //= 0.28f;
-	int          offsetY  = rowHeight / 1.333f;
-	clientInfo_t *ci      = &cgs.clientinfo[score->client];
+	float        scaleX  = rowHeight / 66.66f;  //= 0.24f;
+	float        scaleY  = rowHeight / 57.14f;  //= 0.28f;
+	int          offsetY = rowHeight / 1.333f;
+	clientInfo_t *ci     = &cgs.clientinfo[score->client];
 
 	WM_DrawClientScore_Highlight(x, y, rowHeight, fade, score);
 
 	y += offsetY;
 
-	// add some extra space when not showing lives in non-LMS
-	if (cg_gameType.integer != GT_WOLF_LMS && !livesleft)
-	{
-		maxchars += 2;
-	}
-
 	if (ci->team == TEAM_SPECTATOR)
 	{
-		WM_DrawClientScore_Spectator(x, y, scaleX, scaleY, ci, score, fade, rowHeight, maxchars, livesleft);
+		WM_DrawClientScore_Spectator(x, y, scaleX, scaleY, ci, score, fade, rowHeight, livesleft);
 	}
 	else
 	{
-		WM_DrawClientScore_Player(x, y, scaleX, scaleY, ci, score, fade, rowHeight, maxchars, livesleft);
+		WM_DrawClientScore_Player(x, y, scaleX, scaleY, ci, score, fade, rowHeight, livesleft);
 	}
 }
 
