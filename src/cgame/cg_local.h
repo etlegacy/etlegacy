@@ -3364,8 +3364,6 @@ void CG_DemoBarMouseMoved(void);
 
 // cg_scoreboard.c
 qboolean CG_DrawScoreboard(void);
-int SkillNumForClass(int classNum);
-
 qboolean CG_DrawFlag(float x, float y, float size, float fade, int clientNum);
 char *CG_FormatMapBias(float mapProb, team_t team);
 

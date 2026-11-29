@@ -2301,7 +2301,7 @@ void CG_DrawCrosshairHealthBar(hudComponent_t *comp)
 
 		if (comp->style & CROSSHAIR_BAR_CLASS)
 		{
-			CG_DrawPic(x, comp->location.y, comp->location.h, comp->location.h, cgs.media.skillPics[SkillNumForClass(class)]);
+			CG_DrawPic(x, comp->location.y, comp->location.h, comp->location.h, cgs.media.skillPics[BG_ClassSkillForClass(class)]);
 			x += comp->location.h;
 			w -= comp->location.h;
 		}
@@ -3260,7 +3260,7 @@ void CG_DrawFollow(hudComponent_t *comp)
 				}
 			}
 
-			CG_DrawPic(x + startClass, y + heightIconsOffset, iconsSize, iconsSize, cgs.media.skillPics[SkillNumForClass(cgs.clientinfo[cg.snap->ps.clientNum].cls)]);
+			CG_DrawPic(x + startClass, y + heightIconsOffset, iconsSize, iconsSize, cgs.media.skillPics[BG_ClassSkillForClass(cgs.clientinfo[cg.snap->ps.clientNum].cls)]);
 
 			if (cgs.clientinfo[cg.snap->ps.clientNum].rank > 0)
 			{
@@ -3294,7 +3294,7 @@ void CG_DrawFollow(hudComponent_t *comp)
 			}
 		}
 
-		CG_DrawPic(x + startClass, y + heightIconsOffset, iconsSize, iconsSize, cgs.media.skillPics[SkillNumForClass(cgs.clientinfo[cg.snap->ps.clientNum].cls)]);
+		CG_DrawPic(x + startClass, y + heightIconsOffset, iconsSize, iconsSize, cgs.media.skillPics[BG_ClassSkillForClass(cgs.clientinfo[cg.snap->ps.clientNum].cls)]);
 
 		if (cgs.clientinfo[cg.snap->ps.clientNum].rank > 0)
 		{

@@ -707,7 +707,7 @@ static void CG_FTOverlay_DrawClassIcon(fireteamOverlay_t *fto, hudComponent_t *c
 	// use a different color for the class icon if current member is selected
 	trap_R_SetColor(fto->ci->selected ? fto->selectedMemberColor : fto->iconColor);
 	CG_DrawPic(fto->x, fto->y + fto->iconHeightOffset, fto->iconSize, fto->iconSize,
-	           cgs.media.skillPics[SkillNumForClass(fto->ci->cls)]);
+	           cgs.media.skillPics[BG_ClassSkillForClass(fto->ci->cls)]);
 
 	fto->x += fto->iconSize;
 
@@ -723,7 +723,7 @@ static void CG_FTOverlay_DrawClassIcon(fireteamOverlay_t *fto, hudComponent_t *c
 			fto->x += arrowWidth;
 
 			CG_DrawPic(fto->x, fto->y + fto->iconHeightOffset, fto->iconSize, fto->iconSize,
-			           cgs.media.skillPics[SkillNumForClass(fto->ci->latchedcls)]);
+			           cgs.media.skillPics[BG_ClassSkillForClass(fto->ci->latchedcls)]);
 
 			fto->x += fto->iconSize;
 		}
