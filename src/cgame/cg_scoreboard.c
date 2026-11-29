@@ -481,30 +481,6 @@ int WM_DrawObjectives(int x, int y, int width, float fade)
 	return y;
 }
 
-/**
- * @brief SkillNumForClass
- * @param[in] classNum
- * @return
- */
-int SkillNumForClass(int classNum)
-{
-	switch (classNum)
-	{
-	case PC_SOLDIER:
-		return SK_HEAVY_WEAPONS;
-	case PC_MEDIC:
-		return SK_FIRST_AID;
-	case PC_ENGINEER:
-		return SK_EXPLOSIVES_AND_CONSTRUCTION;
-	case PC_FIELDOPS:
-		return SK_SIGNALS;
-	case PC_COVERTOPS:
-		return SK_MILITARY_INTELLIGENCE_AND_SCOPED_WEAPONS;
-	default:
-		return SK_BATTLE_SENSE;
-	}
-}
-
 static void WM_DrawClientScore_Highlight(int x, int y, int rowHeight, float fade, const score_t *score)
 {
 	vec4_t hcolor;
@@ -822,7 +798,7 @@ static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, 
 	    )
 	{
 		trap_R_SetColor(color);
-		CG_DrawPic(x - 3, y - (rowHeight * 0.75) + 1, rowHeight - 2, rowHeight - 2, cgs.media.skillPics[SkillNumForClass(ci->cls)]);
+		CG_DrawPic(x - 3, y - (rowHeight * 0.75) + 1, rowHeight - 2, rowHeight - 2, cgs.media.skillPics[BG_ClassSkillForClass(ci->cls)]);
 
 		if (cgs.clientinfo[ci->clientNum].rank > 0)
 		{

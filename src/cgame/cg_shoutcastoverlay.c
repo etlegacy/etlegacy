@@ -251,7 +251,7 @@ static void CG_DrawShoutcastPlayerOverlayAxis(hudComponent_t *comp, clientInfo_t
 	CG_Text_Paint_Ext(comp->location.x + comp->location.w - textWidth - 2, y + (height / 4) + 2.0f, 0.12f, 0.12f, hcolor, text, 0, 0, comp->styleText, FONT_TEXT);
 
 	// draw class
-	CG_DrawPic(bottomRowX + statusWidth + 4, y + (height * 0.75f) - 6, 12, 12, cgs.media.skillPics[SkillNumForClass(player->cls)]);
+	CG_DrawPic(bottomRowX + statusWidth + 4, y + (height * 0.75f) - 6, 12, 12, cgs.media.skillPics[BG_ClassSkillForClass(player->cls)]);
 	bottomRowX += statusWidth + 16;
 
 	if (player->cls != player->latchedcls)
@@ -262,7 +262,7 @@ static void CG_DrawShoutcastPlayerOverlayAxis(hudComponent_t *comp, clientInfo_t
 		CG_Text_Paint_Ext(bottomRowX, y + (height * 0.75f) + (textHeight / 2) + 0.5f, 0.2f, 0.2f, colorYellow, "->", 0, 0, comp->styleText, FONT_TEXT);
 		bottomRowX += textWidth;
 		// latched class
-		CG_DrawPic(bottomRowX + 1, y + (height * 0.75f) - 6, 12, 12, cgs.media.skillPics[SkillNumForClass(player->latchedcls)]);
+		CG_DrawPic(bottomRowX + 1, y + (height * 0.75f) - 6, 12, 12, cgs.media.skillPics[BG_ClassSkillForClass(player->latchedcls)]);
 	}
 
 	// draw powerups
@@ -413,7 +413,7 @@ static void CG_DrawShoutcastPlayerOverlayAllies(hudComponent_t *comp, clientInfo
 	CG_Text_Paint_Ext(comp->location.x + 1, y + (height / 4) + 2.0f, 0.12f, 0.12f, hcolor, text, 0, 0, comp->styleText, FONT_TEXT);
 
 	// draw class
-	CG_DrawPic(bottomRowX - 16, y + (height * 0.75f) - 6, 12, 12, cgs.media.skillPics[SkillNumForClass(player->cls)]);
+	CG_DrawPic(bottomRowX - 16, y + (height * 0.75f) - 6, 12, 12, cgs.media.skillPics[BG_ClassSkillForClass(player->cls)]);
 	bottomRowX -= 16;
 
 	if (player->cls != player->latchedcls)
@@ -424,7 +424,7 @@ static void CG_DrawShoutcastPlayerOverlayAllies(hudComponent_t *comp, clientInfo
 		CG_Text_Paint_Ext(bottomRowX - textWidth - 1, y + (height * 0.75f) + (textHeight / 2) + 0.5f, 0.2f, 0.2f, colorYellow, "<-", 0, 0, comp->styleText, FONT_TEXT);
 		bottomRowX = bottomRowX - textWidth - 1;
 		// latched class
-		CG_DrawPic(bottomRowX - 12, y + (height * 0.75f) - 6, 12, 12, cgs.media.skillPics[SkillNumForClass(player->latchedcls)]);
+		CG_DrawPic(bottomRowX - 12, y + (height * 0.75f) - 6, 12, 12, cgs.media.skillPics[BG_ClassSkillForClass(player->latchedcls)]);
 	}
 
 	// draw powerups
@@ -896,7 +896,7 @@ void CG_DrawShoutcastPlayerStatus(hudComponent_t *comp)
 	statsBoxX += 18;
 
 	// draw class
-	CG_DrawPic(statsBoxX + 1, statsBoxY + (statsBoxHeight / 2) - 6, 12, 12, cgs.media.skillPics[SkillNumForClass(player->cls)]);
+	CG_DrawPic(statsBoxX + 1, statsBoxY + (statsBoxHeight / 2) - 6, 12, 12, cgs.media.skillPics[BG_ClassSkillForClass(player->cls)]);
 	statsBoxX += 13;
 
 	if (player->cls != player->latchedcls)
@@ -907,7 +907,7 @@ void CG_DrawShoutcastPlayerStatus(hudComponent_t *comp)
 		CG_Text_Paint_Ext(statsBoxX + 1, statsBoxY + (statsBoxHeight / 2) + (textHeight / 2) + 1, scale, scale, colorYellow, "->", 0, 0, comp->styleText, FONT_TEXT);
 		statsBoxX += 1 + textWidth;
 		// latched class
-		CG_DrawPic(statsBoxX + 1, statsBoxY + (statsBoxHeight / 2) - 6, 12, 12, cgs.media.skillPics[SkillNumForClass(player->latchedcls)]);
+		CG_DrawPic(statsBoxX + 1, statsBoxY + (statsBoxHeight / 2) - 6, 12, 12, cgs.media.skillPics[BG_ClassSkillForClass(player->latchedcls)]);
 	}
 
 	CG_RequestPlayerStats(ps->clientNum);

@@ -1108,7 +1108,7 @@ qboolean CG_ViewingDraw()
 
 		CG_DrawRect_FixedBorder(8, y - charHeight * 2.0f - 13, 20, 14, 1, HUD_Border);
 
-		CG_DrawPic(8 + startClass, y - 10, 14, 14, cgs.media.skillPics[SkillNumForClass(cgs.clientinfo[pID].cls)]);
+		CG_DrawPic(8 + startClass, y - 10, 14, 14, cgs.media.skillPics[BG_ClassSkillForClass(cgs.clientinfo[pID].cls)]);
 
 		if (cgs.clientinfo[pID].rank > 0)
 		{
