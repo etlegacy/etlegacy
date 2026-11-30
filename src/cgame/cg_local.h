@@ -2815,7 +2815,7 @@ extern markPoly_t   cg_markPolys[MAX_MARK_POLYS];
 
 #define SCOREBOARD_XP    0
 #define SCOREBOARD_SR    1
-#define SCOREBOARD_PR    2
+#define SCOREBOARD_MD    2
 
 // local clock flags
 enum
