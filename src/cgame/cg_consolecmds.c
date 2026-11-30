@@ -296,6 +296,55 @@ void CG_objectivesUp_f(void)
 }
 
 /**
+ * @brief CG_SetScoreboardViewSelection
+ * @param[in] sb
+ */
+void CG_SetScoreboardViewSelection(int sb)
+{
+	int retry = 2;
+
+	while (retry)
+	{
+		if (sb == SCOREBOARD_XP && CHECKBIT(cg_disableScoreboards.integer, SCOREBOARD_XP))
+		{
+			sb += 1;
+		}
+
+#ifdef FEATURE_RATING
+		if ((cgs.skillRating && sb == SCOREBOARD_SR &&
+		     (cgs.gametype == GT_WOLF_STOPWATCH || cgs.gametype == GT_WOLF_LMS || CHECKBIT(cg_disableScoreboards.integer, SCOREBOARD_SR))))
+		{
+			sb += 1;
+		}
+#else
+		if (sb == SCOREBOARD_SR)
+		{
+			sb += 1;
+		}
+#endif
+		if (sb == SCOREBOARD_MD && CHECKBIT(cg_disableScoreboards.integer, SCOREBOARD_MD))
+		{
+			sb += 1;
+		}
+
+		// cycle scoreboard type with a quick tap of +scores
+		if (sb < SCOREBOARD_XP || sb >= SCOREBOARD_MAX)
+		{
+			sb = SCOREBOARD_XP;         // default for fail safe, even if disable
+
+			// loop again as we may fail at first pass finding a correct scoreboard
+			--retry;
+		}
+		else
+		{
+			break;
+		}
+	}
+
+	trap_Cvar_Set("cg_scoreboard", va("%i", sb));
+}
+
+/**
  * @brief CG_ScoresDown_f
  */
 void CG_ScoresDown_f(void)
@@ -307,27 +356,7 @@ void CG_ScoresDown_f(void)
 	{
 		if (!cg.showScores && cg.scoresDownTime + 250 > cg.time && cg.scoreToggleTime < (cg.time - 500))
 		{
-			int sb = cg_scoreboard.integer + 1;
-
-#ifdef FEATURE_RATING
-			if (cgs.skillRating && sb == SCOREBOARD_SR && (cgs.gametype == GT_WOLF_STOPWATCH || cgs.gametype == GT_WOLF_LMS))
-			{
-				sb += 1;
-			}
-#else
-			if (sb == SCOREBOARD_SR)
-			{
-				sb += 1;
-			}
-#endif
-
-			// cycle scoreboard type with a quick tap of +scores
-			if (sb < SCOREBOARD_XP || sb > SCOREBOARD_MD)
-			{
-				sb = SCOREBOARD_XP;
-			}
-
-			trap_Cvar_Set("cg_scoreboard", va("%i", sb));
+			CG_SetScoreboardViewSelection(cg_scoreboard.integer + 1);
 
 			cg.scoreToggleTime = cg.time;
 		}

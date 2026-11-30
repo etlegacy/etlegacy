@@ -1373,8 +1373,7 @@ qboolean CG_DrawScoreboard(void)
 	WM_TeamScoreboard(x, y, TEAM_AXIS, fade);
 	y = WM_TeamScoreboard(x_right, y, TEAM_ALLIES, fade);
 
-#if defined(FEATURE_RATING)
-	if (cgs.gamestate != GS_INTERMISSION && (cgs.skillRating))
+	if (cgs.gamestate != GS_INTERMISSION && !ISONEBITUNSET(cg_disableScoreboards.integer, SCOREBOARD_MAX - 1))
 	{
 		int        w;
 		const char *s;
@@ -1392,11 +1391,14 @@ qboolean CG_DrawScoreboard(void)
 			s2 = "TAB";
 		}
 
+#if defined(FEATURE_RATING)
 		if (cgs.skillRating && cg_scoreboard.integer == SCOREBOARD_SR) // Skill Rating
 		{
 			s3 = CG_TranslateString("Skill Rating view");
 		}
-		else if (cg_scoreboard.integer == SCOREBOARD_MD) // Skill Rating
+		else
+#endif
+		if (cg_scoreboard.integer == SCOREBOARD_MD) // Medals
 		{
 			s3 = CG_TranslateString("Medals view");
 		}
@@ -1410,7 +1412,6 @@ qboolean CG_DrawScoreboard(void)
 		x = Ccg_WideX(SCREEN_WIDTH * 0.5f) - w * 0.5f;
 		CG_Text_Paint_Ext(x, y + 28, fontScale, fontScale, color, s, 0, 0, ITEM_TEXTSTYLE_SHADOWED, &cgs.media.limboFont2);
 	}
-#endif
 
 	return qtrue;
 }

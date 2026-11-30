@@ -263,10 +263,8 @@ vmCvar_t cg_optimizePrediction;
 vmCvar_t cg_debugPlayerHitboxes;
 vmCvar_t cg_debugBullets;
 
-#if defined(FEATURE_RATING)
-// ratings scoreboard
 vmCvar_t cg_scoreboard;
-#endif
+vmCvar_t cg_disableScoreboards;
 
 vmCvar_t cg_quickchat;
 
@@ -583,9 +581,8 @@ static cvarTable_t cvarTable[] =
 
 	{ &cg_optimizePrediction,                 "cg_optimizePrediction",                 "1",           CVAR_ARCHIVE,                 0 },           // unlagged optimized prediction
 
-#if defined(FEATURE_RATING)
 	{ &cg_scoreboard,                         "cg_scoreboard",                         "0",           CVAR_ARCHIVE,                 0 },
-#endif
+	{ &cg_disableScoreboards,                 "cg_disableScoreboards",                 "0",           CVAR_ARCHIVE,                 0 },
 
 	{ &cg_quickchat,                          "cg_quickchat",                          "0",           CVAR_ARCHIVE,                 0 },
 
@@ -846,6 +843,14 @@ void CG_UpdateCvars(void)
 					else
 					{
 						trap_SendConsoleCommand(va("%s_f %s\n", cv->cvarName, cv->vmCvar->string));
+					}
+				}
+				else if (cv->vmCvar == &cg_disableScoreboards)
+				{
+					// if the current scoreboard has been disable, find another view
+					if (CHECKBIT(cg_disableScoreboards.integer, cg_scoreboard.integer))
+					{
+						CG_SetScoreboardViewSelection(cg_scoreboard.integer + 1);
 					}
 				}
 				else
