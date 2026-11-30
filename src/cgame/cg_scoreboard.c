@@ -1199,7 +1199,7 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade)
 		hcolor[3] = fade * 0.3f;
 
 		CG_FillRect(x - 5, tempy, width + 5, rowHeight, hcolor);
-		
+
 		VectorSet(hcolor, 0.f, 0.f, 0.f);
 		hcolor[3] = fade;
 		trap_R_SetColor(hcolor);
