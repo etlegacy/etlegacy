@@ -1199,13 +1199,14 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade)
 		hcolor[3] = fade * 0.3f;
 
 		CG_FillRect(x - 5, tempy, width + 5, rowHeight, hcolor);
-		trap_R_SetColor(colorBlack);
+		
+		VectorSet(hcolor, 0.f, 0.f, 0.f);
+		hcolor[3] = fade;
+		trap_R_SetColor(hcolor);
 		CG_DrawBottom_NoScale(x - 5, tempy, width + 5, rowHeight, 1);
 		trap_R_SetColor(NULL);
 		tempy += rowHeight;
 	}
-
-	hcolor[3] = 1;
 
 	// draw player info
 	VectorSet(hcolor, 1, 1, 1);
