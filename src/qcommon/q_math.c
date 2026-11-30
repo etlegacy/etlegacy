@@ -3376,5 +3376,5 @@ int Q_GetDigitNumbersBeforeDecimal(float x)
 {
 	// use absolute value of the number as log function
 	// doesn't support negative values
-	return fabs(x) < 1 ? 1 : (int)log10(fabs(x)) + 1;
+	return fabsf(x) < 1 ? 1 : (int)log10f(fabsf(x)) + 1;
 }

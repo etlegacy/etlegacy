@@ -586,27 +586,31 @@ static qboolean WM_DrawClientScore_PlayerIcons(int x, int y, float fade, const c
 	return icon != -1;
 }
 
-static void WM_DrawClientScore_Medals(int x, int y, int w, float scaleX, float scaleY, float fade, const clientInfo_t *ci)
+static void WM_DrawClientScore_Medals(int x, int y, float scaleX, float scaleY, float fade, const clientInfo_t *ci)
 {
-	int  i;
-	char buf[64] = { 0 };
+	int i;
+
+	vec4_t color;
+	Vector4Copy(colorWhite, color);
+	color[3] = fade;
 
 	for (i = 0; i < SK_NUM_SKILLS; i++)
 	{
-		int j;
-		for (j = 0; j < ci->medals[i]; j++)
-		{
-			Q_strcat(buf, sizeof(buf), va("^%c%c", COLOR_RED + i, GetSkillTableData(i)->skillNames[0]));
-		}
-	}
+		int   medalCount = ci->medals[i];
+		int   digitCount = Q_GetDigitNumbersBeforeDecimal(medalCount);
+		float scale      = 1.f;
 
-	// CG_Text_Paint_Ext will draw everything if fit to the remaining space
-	if (CG_Text_Width_Ext(buf, scaleX, 0, FONT_TEXT) <= w)
-	{
-		vec4_t color;
-		Vector4Copy(colorWhite, color);
-		color[3] = fade;
-		CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, buf, 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+		if (digitCount >= 4)
+		{
+			scale = .6f;
+		}
+		else if (digitCount >= 3)
+		{
+			scale = .8f;
+		}
+
+		CG_Text_Paint_Centred_Ext(x + 9, y, scaleX * scale, scaleY * scale, color, va("%i", medalCount), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+		x += TEAMS_SUB_HEADER_HEIGHT * 1.20f;
 	}
 }
 
@@ -703,13 +707,15 @@ static void WM_DrawClientScore_Spectator(int x, int y, float scaleX, float scale
 	// draw name
 	maxChars = CG_MaxCharsForWidth(ci->name, scaleX, FONT_TEXT, INFO_PLAYER_WIDTH - playerWidth);
 	CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, ci->name, 0, maxChars, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
-	playerWidth += CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
-	x           += CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
-
-	WM_DrawClientScore_Medals(x + 8, y, INFO_PLAYER_WIDTH - playerWidth, scaleX, scaleY, fade, ci);
 
 	x -= playerWidth;
 	x += INFO_PLAYER_WIDTH;
+
+	if (cg_scoreboard.integer == SCOREBOARD_MD)
+	{
+		WM_DrawClientScore_Medals(x, y, scaleX, scaleY, fade, &cgs.clientinfo[score->client]);
+		return;
+	}
 
 	// add the extra room here
 	if (cg_gameType.integer != GT_WOLF_LMS && !livesleft)
@@ -778,13 +784,15 @@ static void WM_DrawClientScore_Player(int x, int y, float scaleX, float scaleY, 
 	// draw name
 	maxChars = CG_MaxCharsForWidth(ci->name, scaleX, FONT_TEXT, INFO_PLAYER_WIDTH - playerWidth);
 	CG_Text_Paint_Ext(x, y, scaleX, scaleY, color, ci->name, 0, maxChars, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
-	playerWidth += CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
-	x           += CG_Text_Width_Ext(ci->name, scaleX, 0, FONT_TEXT);
-
-	WM_DrawClientScore_Medals(x + 8, y, INFO_PLAYER_WIDTH - playerWidth, scaleX, scaleY, fade, ci);
 
 	x -= playerWidth;
 	x += INFO_PLAYER_WIDTH;
+
+	if (cg_scoreboard.integer == SCOREBOARD_MD)
+	{
+		WM_DrawClientScore_Medals(x, y, scaleX, scaleY, fade, &cgs.clientinfo[score->client]);
+		return;
+	}
 
 	// add the extra room here
 	if (cg_gameType.integer != GT_WOLF_LMS && !livesleft)
@@ -1002,6 +1010,17 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade)
 	const char *str      = Info_ValueForKey(buffer, "g_maxlives");
 	int        maxRows;
 
+	maxRows = CG_ComputeScoreboardMaxRows();
+
+	if (cgs.gamestate == GS_INTERMISSION)
+	{
+		rowHeight = MIN((SCREEN_HEIGHT - 122.f - y - 2) / maxRows, MAX_SCORE_ROW_HEIGHT);
+	}
+	else
+	{
+		rowHeight = MIN(((SCREEN_HEIGHT - y) - MAX_SCORE_ROW_HEIGHT) / maxRows, MAX_SCORE_ROW_HEIGHT);
+	}
+
 	if (str && *str && Q_atoi(str))
 	{
 		livesleft = qtrue;
@@ -1102,64 +1121,66 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade)
 	CG_Text_Paint_Ext(x + tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("Name"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
 	tempx = x + INFO_PLAYER_WIDTH;
 
-	// add some extra space when not showing lives in non-LMS
-	if (cg_gameType.integer != GT_WOLF_LMS && !livesleft)
+	if (cg_scoreboard.integer == SCOREBOARD_MD)
 	{
-		tempx += INFO_LIVES_WIDTH;
-	}
-
-	if ((team_t)cg.snap->ps.persistant[PERS_TEAM] == team || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR
-	    || cgs.clientinfo[cg.clientNum].team == TEAM_SPECTATOR || cg.snap->ps.pm_type == PM_INTERMISSION)
-	{
-		CG_Text_Paint_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("C R"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
-	}
-	tempx += INFO_CLASS_WIDTH;
-
-	// subtract distance from border
-	// everything is aligned right from here onwards
-	tempx -= 5;
-
-	if (cgs.gametype == GT_WOLF_LMS)
-	{
-		tempx += INFO_SCORE_WIDTH;
-		CG_Text_Paint_RightAligned_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("Score"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+		trap_R_SetColor(hcolor);
+		for (i = 0; i < SK_NUM_SKILLS; i++)
+		{
+			CG_DrawPic(tempx, y, TEAMS_SUB_HEADER_HEIGHT, TEAMS_SUB_HEADER_HEIGHT, cgs.media.medals[i]);
+			tempx += TEAMS_SUB_HEADER_HEIGHT * 1.15f;
+		}
+		trap_R_SetColor(NULL);
 	}
 	else
 	{
-		tempx += INFO_XP_WIDTH;
-#ifdef FEATURE_RATING
-		if (cgs.skillRating && cg_scoreboard.integer == SCOREBOARD_SR)
+		// add some extra space when not showing lives in non-LMS
+		if (cg_gameType.integer != GT_WOLF_LMS && !livesleft)
 		{
-			CG_Text_Paint_RightAligned_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, "SR", 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+			tempx += INFO_LIVES_WIDTH;
+		}
+
+		if ((team_t)cg.snap->ps.persistant[PERS_TEAM] == team || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR
+		    || cgs.clientinfo[cg.clientNum].team == TEAM_SPECTATOR || cg.snap->ps.pm_type == PM_INTERMISSION)
+		{
+			CG_Text_Paint_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("C R"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+		}
+		tempx += INFO_CLASS_WIDTH;
+
+		// subtract distance from border
+		// everything is aligned right from here onwards
+		tempx -= 5;
+
+		if (cgs.gametype == GT_WOLF_LMS)
+		{
+			tempx += INFO_SCORE_WIDTH;
+			CG_Text_Paint_RightAligned_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("Score"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
 		}
 		else
-#endif
 		{
-			CG_Text_Paint_RightAligned_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("XP"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+			tempx += INFO_XP_WIDTH;
+	#ifdef FEATURE_RATING
+			if (cgs.skillRating && cg_scoreboard.integer == SCOREBOARD_SR)
+			{
+				CG_Text_Paint_RightAligned_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, "SR", 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+			}
+			else
+	#endif
+			{
+				CG_Text_Paint_RightAligned_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("XP"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+			}
 		}
-	}
 
-	tempx += INFO_LATENCY_WIDTH;
-	CG_Text_Paint_RightAligned_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("Ping"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
+		tempx += INFO_LATENCY_WIDTH;
+		CG_Text_Paint_RightAligned_Ext(tempx, y + 13, 0.24f, 0.28f, hcolor, CG_TranslateString("Ping"), 0, 0, ITEM_TEXTSTYLE_SHADOWED, FONT_TEXT);
 
-	if (cgs.gametype != GT_WOLF_LMS && livesleft)
-	{
-		CG_DrawPicST(tempx + 8, y, INFO_LIVES_WIDTH - 4, INFO_LIVES_WIDTH - 4, 0.f, 0.f, 0.5f, 1.f, team == TEAM_ALLIES ? cgs.media.hudAlliedHelmet : cgs.media.hudAxisHelmet);
-		//tempx += INFO_LIVES_WIDTH;
+		if (cgs.gametype != GT_WOLF_LMS && livesleft)
+		{
+			CG_DrawPicST(tempx + 8, y, INFO_LIVES_WIDTH - 4, INFO_LIVES_WIDTH - 4, 0.f, 0.f, 0.5f, 1.f, team == TEAM_ALLIES ? cgs.media.hudAlliedHelmet : cgs.media.hudAxisHelmet);
+			//tempx += INFO_LIVES_WIDTH;
+		}
 	}
 
 	y += 18;
-
-	maxRows = CG_ComputeScoreboardMaxRows();
-
-	if (cgs.gamestate == GS_INTERMISSION)
-	{
-		rowHeight = MIN((SCREEN_HEIGHT - 122.f - y - 2) / maxRows, MAX_SCORE_ROW_HEIGHT);
-	}
-	else
-	{
-		rowHeight = MIN(((SCREEN_HEIGHT - y) - MAX_SCORE_ROW_HEIGHT) / maxRows, MAX_SCORE_ROW_HEIGHT);
-	}
 
 	// save off y val
 	tempy = y;
@@ -1178,13 +1199,14 @@ static int WM_TeamScoreboard(int x, int y, team_t team, float fade)
 		hcolor[3] = fade * 0.3f;
 
 		CG_FillRect(x - 5, tempy, width + 5, rowHeight, hcolor);
-		trap_R_SetColor(colorBlack);
+
+		VectorSet(hcolor, 0.f, 0.f, 0.f);
+		hcolor[3] = fade;
+		trap_R_SetColor(hcolor);
 		CG_DrawBottom_NoScale(x - 5, tempy, width + 5, rowHeight, 1);
 		trap_R_SetColor(NULL);
 		tempy += rowHeight;
 	}
-
-	hcolor[3] = 1;
 
 	// draw player info
 	VectorSet(hcolor, 1, 1, 1);
@@ -1373,6 +1395,10 @@ qboolean CG_DrawScoreboard(void)
 		if (cgs.skillRating && cg_scoreboard.integer == SCOREBOARD_SR) // Skill Rating
 		{
 			s3 = CG_TranslateString("Skill Rating view");
+		}
+		else if (cg_scoreboard.integer == SCOREBOARD_MD) // Skill Rating
+		{
+			s3 = CG_TranslateString("Medals view");
 		}
 		else
 		{

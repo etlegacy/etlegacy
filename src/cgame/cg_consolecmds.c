@@ -321,12 +321,8 @@ void CG_ScoresDown_f(void)
 			}
 #endif
 
-			if (sb == SCOREBOARD_PR)
-			{
-				sb += 1;
-			}
 			// cycle scoreboard type with a quick tap of +scores
-			if (sb < SCOREBOARD_XP || sb > SCOREBOARD_PR)
+			if (sb < SCOREBOARD_XP || sb > SCOREBOARD_MD)
 			{
 				sb = SCOREBOARD_XP;
 			}
