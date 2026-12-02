@@ -74,6 +74,7 @@ menuDef {
 	SLIDER(OPTION_ITEM_POS(15), _("Window Time:"), .2, 8, "cg_windowTime" 5 0 1000, _("Set the delay to fully fade in/out window\nsuch as stats, topshots, objectives, help, ..."))
 	YESNO(OPTION_ITEM_POS(16), _("Center Scoreboard:"), .2, 8, "cg_centerScorboard", _("Center the scoreboard into the display"))
 	YESNO(OPTION_ITEM_POS(17), _("Align Powerup Scoreboard:"), .2, 8, "cg_alignPowerupScorboard", _("Keep an empty column to display powerup on scoreboard"))
+	MULTI(OPTION_ITEM_POS(18), _("Disable ScoreBoards:"), .2, 8, "cg_disableScoreboards", cvarFloatList { "None" 0 "XP" 1 "SR" 2 "XP + SR" 3 "Medals" 4 "XP + Medals" 5 "SR + Medals" 6 }, _("Choose the scoreboard to discard from cycling"))
 
 #ifdef FUI
 	LOWERBUTTON(1, _("MSGID_MENU_BACK"), close MENU_NAME; open main)

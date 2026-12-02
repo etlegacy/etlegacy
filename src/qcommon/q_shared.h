@@ -443,6 +443,23 @@ typedef float net_float;
  */
 #define CHECKBITWISE(x, y) (((x) & (y)) == (y))
 
+/**
+ * @def Mask covering bits 0 through `idx` inclusive (0b1 for idx=0, 0b111 for idx=2).
+ * Safe for idx >= 32 when cast to unsigned int (avoids shift overflow).
+ */
+#define MASK_BIT_IDX(idx) (((idx) >= 32U) ? 0xFFFFFFFFU : \
+						   ((1U << (idx)) | ((1U << (idx)) - 1U)))
+
+/**
+ * @def Check if only one bit is set
+ */
+#define ISONEBITSET(x) ((x) && !((x) & ((x) - 1U)))
+
+/**
+ * @def Check if only one bit is unset in the given bits length (idx)
+ */
+#define ISONEBITUNSET(x, idx) ISONEBITSET((~(x))&MASK_BIT_IDX(idx))
+
 #ifndef SOURCE_PATH_SIZE
 #define SOURCE_PATH_SIZE 0
 #endif

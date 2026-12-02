@@ -263,6 +263,7 @@ extern vmCvar_t cg_debugBullets;
 
 // scoreboard
 extern vmCvar_t cg_scoreboard;
+extern vmCvar_t cg_disableScoreboards;
 
 extern vmCvar_t cg_quickchat;
 

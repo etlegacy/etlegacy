@@ -2841,9 +2841,13 @@ extern centity_t    cg_entities[MAX_GENTITIES];
 extern weaponInfo_t cg_weapons[MAX_WEAPONS];
 extern markPoly_t   cg_markPolys[MAX_MARK_POLYS];
 
-#define SCOREBOARD_XP    0
-#define SCOREBOARD_SR    1
-#define SCOREBOARD_MD    2
+enum
+{
+	SCOREBOARD_XP,
+	SCOREBOARD_SR,
+	SCOREBOARD_MD,
+	SCOREBOARD_MAX,
+};
 
 // local clock flags
 enum
@@ -3419,6 +3423,7 @@ void CG_keyOff_f(void);
 void CG_dumpStats_f(void);
 void CG_AddGameConsoleCommand(void);
 void CG_RemoveGameConsoleCommand(void);
+void CG_SetScoreboardViewSelection(int sb);
 
 void CG_ForceTapOut_f(void);
 
