@@ -59,6 +59,73 @@ static void CG_ParseSkillRating(int version)
 #endif
 
 /**
+ * @brief CG_SortScores
+ * @param[in] a
+ * @param[in] b
+ * @return
+ */
+int QDECL CG_SortScores(const void *a, const void *b)
+{
+	const score_t *sa = (const score_t *)a;
+	const score_t *sb = (const score_t *)b;
+
+	switch (cg_scoreboard.integer)
+	{
+	case SCOREBOARD_SR:
+		if (sa->rating < sb->rating)
+		{
+			return 1;
+		}
+
+		if (sa->rating > sb->rating)
+		{
+			return -1;
+		}
+
+		break;
+	case SCOREBOARD_MD:
+	{
+		unsigned int i;
+		unsigned int medalsa = 0;
+		unsigned int medalsb = 0;
+
+		for (i = 0; i < SK_NUM_SKILLS; ++i)
+		{
+			medalsa += cgs.clientinfo[sa->client].medals[i];
+			medalsb += cgs.clientinfo[sb->client].medals[i];
+		}
+
+		if (medalsa < medalsb)
+		{
+			return 1;
+		}
+
+		if (medalsa > medalsb)
+		{
+			return -1;
+		}
+
+		break;
+	}
+	case SCOREBOARD_XP:
+	default:
+		if (sa->score < sb->score)
+		{
+			return 1;
+		}
+
+		if (sa->score > sb->score)
+		{
+			return -1;
+		}
+
+		break;
+	}
+
+	return 0;
+}
+
+/**
  * @brief CG_ParseScore
  * @param[in] team
  * @note NOTE: team doesnt actually signify team
@@ -122,6 +189,8 @@ static void CG_ParseScore(team_t team)
 			cgs.dbLastScoreReceived = qtrue;
 		}
 	}
+
+	qsort(cg.scores, cg.numScores, sizeof(cg.scores[0]), CG_SortScores);
 }
 
 #define TEAMINFOARGS 7

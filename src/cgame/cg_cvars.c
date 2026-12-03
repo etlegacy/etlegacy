@@ -853,6 +853,10 @@ void CG_UpdateCvars(void)
 						CG_SetScoreboardViewSelection(cg_scoreboard.integer + 1);
 					}
 				}
+				else if (cv->vmCvar == &cg_scoreboard)
+				{
+					qsort(cg.scores, cg.numScores, sizeof(cg.scores[0]), CG_SortScores);
+				}
 				else
 				{
 					CG_RegisterOrUpdateCvars(cv);

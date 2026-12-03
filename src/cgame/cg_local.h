@@ -3463,6 +3463,7 @@ void CG_parseWeaponStats_cmd(void(txt_dump) (const char *));
 void CG_UpdateSvCvars(void);
 void CG_ResetVoiceSprites(qboolean revived);
 
+int QDECL CG_SortScores(const void *a, const void *b);
 void CG_ParseDemoVersion(void);
 
 /**
