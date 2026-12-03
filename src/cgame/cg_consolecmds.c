@@ -349,24 +349,13 @@ void CG_SetScoreboardViewSelection(int sb)
  */
 void CG_ScoresDown_f(void)
 {
-#if defined(FEATURE_RATING)
-	if (
-		cgs.skillRating
-		)
+	if (!cg.showScores && cg.scoresDownTime + 250 > cg.time && cg.scoreToggleTime < (cg.time - 500))
 	{
-		if (!cg.showScores && cg.scoresDownTime + 250 > cg.time && cg.scoreToggleTime < (cg.time - 500))
-		{
-			CG_SetScoreboardViewSelection(cg_scoreboard.integer + 1);
+		CG_SetScoreboardViewSelection(cg_scoreboard.integer + 1);
 
-			cg.scoreToggleTime = cg.time;
-		}
-		cg.scoresDownTime = cg.time;
+		cg.scoreToggleTime = cg.time;
 	}
-	else
-#endif
-	{
-		trap_Cvar_Set("cg_scoreboard", "0"); // SCOREBOARD_XP
-	}
+	cg.scoresDownTime = cg.time;
 
 	if (cg.scoresRequestTime + 2000 < cg.time)
 	{
@@ -376,7 +365,7 @@ void CG_ScoresDown_f(void)
 
 		// we get periodic score updates if we are merging clients
 		if (!cg.demoPlayback
-			#ifdef FEATURE_MULTIVIEW
+#ifdef FEATURE_MULTIVIEW
 		    && cg.mvTotalClients < 1
 #endif
 		    )
@@ -390,7 +379,7 @@ void CG_ScoresDown_f(void)
 		{
 			cg.showScores = qtrue;
 			if (!cg.demoPlayback
-				#ifdef FEATURE_MULTIVIEW
+#ifdef FEATURE_MULTIVIEW
 			    && cg.mvTotalClients < 1
 #endif
 			    )
