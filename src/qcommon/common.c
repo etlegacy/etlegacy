@@ -3649,6 +3649,14 @@ void Com_Frame(void)
 		minUsec = 1000;
 	}
 
+	// when a low-latency backend limits the frame rate to com_maxfps on the
+	// driver side (r_vkAntiLag 2), the engine must not double-throttle the
+	// frame loop - the driver's pacing takes over
+	if (CL_AntiLagActive())
+	{
+		minUsec = 1000;
+	}
+
 	do
 	{
 		if (com_sv_running->integer)

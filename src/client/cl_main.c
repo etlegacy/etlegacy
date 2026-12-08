@@ -2543,6 +2543,21 @@ static void CL_FrameHandleVideo(int *msec)
 }
 
 /**
+ * @brief qtrue when the renderer paces frames to com_maxfps itself (Reflex /
+ * Anti-Lag mode 2), so Com_Frame skips its own pacing sleep and avoids a
+ * double throttle. NULL-safe for renderers that don't export the hook.
+ */
+qboolean CL_AntiLagActive(void)
+{
+	if (!com_cl_running || !com_cl_running->integer)
+	{
+		return qfalse;
+	}
+
+	return (re.AntiLagActive != NULL) ? re.AntiLagActive() : qfalse;
+}
+
+/**
  * @brief CL_Frame
  * @param[in] msec
  */
@@ -2592,6 +2607,14 @@ void CL_Frame(int msec)
 
 	// let the download system run its loop quick if there are open sockets
 	Com_WebDownloadLoop();
+
+	// let the renderer drive its low-latency backend (Reflex sleep + input
+	// markers, or the Anti-Lag INPUT stage) right before sending intentions;
+	// a no-op for renderers without the hook or with r_vkAntiLag 0
+	if (re.AntiLagInput != NULL)
+	{
+		re.AntiLagInput();
+	}
 
 	// send intentions now
 	CL_SendCmd();

@@ -523,6 +523,10 @@ void RE_EndFrame(int *frontEndMsec, int *backEndMsec)
 		return;
 	}
 
+	// r_vkAntiLagStats >= 2: queue the on-screen latency overlay into this frame's
+	// command batch ahead of the swap command, so it is presented with the frame
+	VK_DrawAntiLagStatsOverlay();
+
 	// Needs to use reserved space, so no R_GetCommandBuffer.
 	cmdList = &backEndData->commands;
 	etl_assert(cmdList != NULL);
@@ -546,6 +550,28 @@ void RE_EndFrame(int *frontEndMsec, int *backEndMsec)
 		*backEndMsec = backEnd.pc.msec;
 	}
 	backEnd.pc.msec = 0;
+}
+
+/**
+ * @brief Engine-facing low-latency entry point, called right before the client
+ * samples input each frame. Drives the active Reflex/Anti-Lag backend (sleep +
+ * input markers, or the Anti-Lag INPUT stage); a no-op with no backend or
+ * r_vkAntiLag 0 - see VK_AntiLagInput(). Must not be called from anywhere else:
+ * the per-frame sleep/markers happen exactly once between presents.
+ */
+void RE_AntiLagInput(void)
+{
+	VK_AntiLagInput();
+}
+
+/**
+ * @brief qtrue while the active low-latency backend paces frames to com_maxfps
+ * on the driver side (r_vkAntiLag 2), so the engine can skip its own frame
+ * pacing sleep and avoid a double throttle.
+ */
+qboolean RE_AntiLagActive(void)
+{
+	return VK_AntiLagIsPacingFPS();
 }
 
 /**

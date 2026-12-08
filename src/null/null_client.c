@@ -79,6 +79,15 @@ void CL_Frame(int msec)
 }
 
 /**
+ * @brief CL_AntiLagActive - no client, no low-latency pacing offload
+ * @return
+ */
+qboolean CL_AntiLagActive(void)
+{
+	return qfalse;
+}
+
+/**
  * @brief CL_CharEvent
  * @param key - unused
  */
