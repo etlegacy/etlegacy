@@ -383,6 +383,8 @@ static void CL_DemoFastForward(double wantedTime)
 {
 	int loopCount, cmd;
 
+	(void)loopCount; // only read by DEMODEBUG (empty without ETLEGACY_DEBUG)
+
 	if (cls.state < CA_CONNECTED)
 	{
 		return;
@@ -1389,6 +1391,8 @@ void CL_DemoRun(void)
 	int        loopCount = -1;
 	int        startTime;
 	static int lastTime = -1;
+
+	(void)loopCount; // only read by DEMODEBUG (empty without ETLEGACY_DEBUG)
 #endif
 
 	// if we are playing a demo back, we can just keep reading
