@@ -7216,7 +7216,7 @@ static qboolean VK_PresentDue(void)
 		{
 			return qfalse;
 		}
-		vk.pacing.lastPresentTime += vk.pacing.refresh; // an even rate, unless far behind
+		vk.pacing.lastPresentTime = now;
 		if (now - vk.pacing.lastPresentTime > 50.0)
 		{
 			vk.pacing.lastPresentTime = now;
