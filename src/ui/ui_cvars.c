@@ -297,7 +297,7 @@ static cvarTable_t cvarTable[] =
 
 	{ NULL,                                "cg_locations",                        "3",                          CVAR_ARCHIVE,                   0 },
 
-	{ &ui_serverBrowserSettings,           "ui_serverBrowserSettings",            "0",                          CVAR_INIT,                      0 },
+	{ &ui_serverBrowserSettings,           "ui_serverBrowserSettings",            "2",                          CVAR_INIT,                      0 },
 	{ NULL,                                "cg_allowGeoIP",                       "1",                          CVAR_ARCHIVE | CVAR_USERINFO,   0 },
 };
 
