@@ -437,6 +437,12 @@ void GLimp_Shutdown(void)
 {
 	IN_Shutdown();
 
+	if (SDL_glContext)
+	{
+		SDL_GL_DeleteContext(SDL_glContext);
+		SDL_glContext = NULL;
+	}
+
 	if (main_window)
 	{
 		int tmpX = SDL_WINDOWPOS_UNDEFINED, tmpY = SDL_WINDOWPOS_UNDEFINED;
