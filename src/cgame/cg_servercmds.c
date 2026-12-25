@@ -2904,7 +2904,7 @@ static void CG_parseTopShotsStats_cmd(qboolean doTop, void(txt_dump) (const char
 			CG_cleanName(cgs.clientinfo[cnum].name, name, 30, qfalse);
 			txt_dump(va("%s%s ^5%4d/%-4d ^2%5d ^1%6d ^3%s %s%s\n", color,
 			            va("%5.1f", (double)acc), hits, atts, kills, deaths,
-			            aWeaponInfo[i].fHasHeadShots ? va("^3%9d", headshots) : "", color, name));
+			            (iWeap >= WS_KNIFE && iWeap < WS_MAX && aWeaponInfo[iWeap].fHasHeadShots) ? va("^3%9d", headshots) : "         ", color, name));
 		}
 	}
 }
