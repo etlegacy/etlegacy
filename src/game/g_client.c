@@ -3365,9 +3365,10 @@ void ClientSpawn(gentity_t *ent, qboolean revived, qboolean teamChange, qboolean
 				// common when throwing last grenade
 				client->ps.weapon = client->pers.cmd.weapon;
 			}
-
-			client->pmext.silencedSideArm = oldSilencedSideArm;
 		}
+
+		// the player may have died in the middle of an alt weapon switch, the state must match the weapon given back
+		client->pmext.silencedSideArm = BG_SideArmStateForWeapon(oldSilencedSideArm, (weapon_t)client->ps.weapon);
 	}
 
 	// client has (almost) no say in weapon selection when spawning
