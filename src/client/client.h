@@ -101,6 +101,16 @@ typedef struct
 } doubleTap_t;
 
 /**
+ * @def OUTPACKET_BACKUP
+ * @brief number of sent packets the client remembers, must be a power of two
+ *
+ * The ping of a snapshot is measured from the packet it acknowledges, so this has to
+ * cover the highest ping shown (999) at the highest cl_maxpackets (125).
+ */
+#define OUTPACKET_BACKUP    128
+#define OUTPACKET_MASK      (OUTPACKET_BACKUP - 1)
+
+/**
  * @struct outPacket_t
  * @brief
  */
@@ -166,7 +176,7 @@ typedef struct
 	/// double tapping
 	doubleTap_t doubleTap;
 
-	outPacket_t outPackets[PACKET_BACKUP];  ///< information about each packet we have sent out
+	outPacket_t outPackets[OUTPACKET_BACKUP];   ///< information about each packet we have sent out
 
 	/// the client maintains its own idea of view angles, which are
 	/// sent to the server each frame.  It is cleared to 0 upon entering each level.

@@ -1258,7 +1258,7 @@ qboolean CL_ReadyToSendPacket(void)
 	{
 		Cvar_Set("cl_maxpackets", "125");
 	}
-	oldPacketNum = (clc.netchan.outgoingSequence - 1) & PACKET_MASK;
+	oldPacketNum = (clc.netchan.outgoingSequence - 1) & OUTPACKET_MASK;
 	delta        = cls.realtime -  cl.outPackets[oldPacketNum].p_realtime;
 	if (delta < 1000 / cl_maxpackets->integer)
 	{
@@ -1346,7 +1346,7 @@ void CL_WritePacket(void)
 	{
 		Cvar_Set("cl_packetdup", "5");
 	}
-	oldPacketNum = (clc.netchan.outgoingSequence - 1 - cl_packetdup->integer) & PACKET_MASK;
+	oldPacketNum = (clc.netchan.outgoingSequence - 1 - cl_packetdup->integer) & OUTPACKET_MASK;
 	count        = cl.cmdNumber - cl.outPackets[oldPacketNum].p_cmdNumber;
 	if (count > MAX_PACKET_USERCMDS)
 	{
@@ -1392,7 +1392,7 @@ void CL_WritePacket(void)
 	}
 
 	// deliver the message
-	packetNum                             = clc.netchan.outgoingSequence & PACKET_MASK;
+	packetNum                             = clc.netchan.outgoingSequence & OUTPACKET_MASK;
 	cl.outPackets[packetNum].p_realtime   = cls.realtime;
 	cl.outPackets[packetNum].p_serverTime = oldcmd->serverTime;
 	cl.outPackets[packetNum].p_cmdNumber  = cl.cmdNumber;
