@@ -638,6 +638,44 @@ static int _et_Q_CleanStr(lua_State *L)
 
 // ET Filesystem
 
+#define LUA_MAX_OPEN_FILES 64 ///< the engine's MAX_FILE_HANDLES
+
+/**
+ * @struct luaOpenFile_t
+ * @brief A file opened by a script, see G_LuaCloseFiles()
+ */
+typedef struct
+{
+	fileHandle_t fd;    ///< 0 if unused
+	lua_State *L;       ///< state of the script
+	int call;           ///< the G_LuaCall() that opened it
+} luaOpenFile_t;
+
+static luaOpenFile_t luaOpenFiles[LUA_MAX_OPEN_FILES];
+static lua_State     *luaCallState = NULL; ///< state of the running G_LuaCall()
+static int           luaCall       = 0;    ///< its number
+static int           luaCallCount  = 0;
+
+/**
+ * @brief Closes files a script has left open. The engine has few file handles for
+ * everything and stops the server when none is free.
+ * @param[in] L state of the script
+ * @param[in] call only the files opened by this G_LuaCall(), 0 for all
+ */
+static void G_LuaCloseFiles(lua_State *L, int call)
+{
+	int i;
+
+	for (i = 0; i < LUA_MAX_OPEN_FILES; i++)
+	{
+		if (luaOpenFiles[i].fd && luaOpenFiles[i].L == L && (!call || luaOpenFiles[i].call == call))
+		{
+			trap_FS_FCloseFile(luaOpenFiles[i].fd);
+			luaOpenFiles[i].fd = 0;
+		}
+	}
+}
+
 /**
  * Opens a file in the local file system.
  *
@@ -650,12 +688,29 @@ static int _et_Q_CleanStr(lua_State *L)
  */
 static int _et_trap_FS_FOpenFile(lua_State *L)
 {
-	fileHandle_t fd;
+	fileHandle_t fd = 0;
 	int          len;
 	const char   *filename = luaL_checkstring(L, 1);
 	int          mode      = (int)luaL_checkinteger(L, 2);
 
 	len = trap_FS_FOpenFile(filename, &fd, mode);
+
+	if (fd)
+	{
+		int i;
+
+		for (i = 0; i < LUA_MAX_OPEN_FILES; i++)
+		{
+			if (!luaOpenFiles[i].fd)
+			{
+				luaOpenFiles[i].fd   = fd;
+				luaOpenFiles[i].L    = luaCallState;
+				luaOpenFiles[i].call = luaCall;
+				break;
+			}
+		}
+	}
+
 	lua_pushinteger(L, fd);
 	lua_pushinteger(L, len);
 	return 2;
@@ -718,6 +773,16 @@ static int _et_trap_FS_Write(lua_State *L)
 static int _et_trap_FS_FCloseFile(lua_State *L)
 {
 	fileHandle_t fd = (int)luaL_checkinteger(L, 1);
+	int          i;
+
+	for (i = 0; i < LUA_MAX_OPEN_FILES; i++)
+	{
+		if (luaOpenFiles[i].fd == fd)
+		{
+			luaOpenFiles[i].fd = 0;
+		}
+	}
+
 	trap_FS_FCloseFile(fd);
 	return 0;
 }
@@ -2802,7 +2867,24 @@ qboolean G_LuaInit(void)
  */
 qboolean G_LuaCall(lua_vm_t *vm, const char *func, int nargs, int nresults)
 {
-	switch (lua_pcall(vm->L, nargs, nresults, 0))
+	lua_State *previousState = luaCallState; // a script function can trigger another callback
+	int       previousCall   = luaCall;
+	int       call           = ++luaCallCount;
+	int       res;
+
+	luaCallState = vm->L;
+	luaCall      = call;
+	res          = lua_pcall(vm->L, nargs, nresults, 0);
+	luaCallState = previousState;
+	luaCall      = previousCall;
+
+	if (res != LUA_OK)
+	{
+		// the script didn't get to close them
+		G_LuaCloseFiles(vm->L, call);
+	}
+
+	switch (res)
 	{
 	case LUA_ERRRUN:
 		// made output more ETPro compatible
@@ -3533,6 +3615,7 @@ void G_LuaStopVM(lua_vm_t *vm)
 		{
 			G_LuaCall(vm, "et_Quit", 0, 0);
 		}
+		G_LuaCloseFiles(vm->L, 0);
 		lua_close(vm->L);
 		vm->L = NULL;
 	}
