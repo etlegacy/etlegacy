@@ -178,7 +178,7 @@ void CL_InitCvars()
 	cl_allowDownload = Cvar_Get("cl_allowDownload", "1", CVAR_ARCHIVE_ND);
 	cl_wwwDownload   = Cvar_Get("cl_wwwDownload", "1", CVAR_USERINFO | CVAR_ARCHIVE_ND);
 
-	cl_profile        = Cvar_Get("cl_profile", "", CVAR_ROM);
+	cl_profile        = Cvar_Get("cl_profile", "", CVAR_INIT); // not CVAR_ROM, that would drop a value set on the command line
 	cl_defaultProfile = Cvar_Get("cl_defaultProfile", "", CVAR_ROM);
 
 	// init autoswitch so the ui will have it correctly even

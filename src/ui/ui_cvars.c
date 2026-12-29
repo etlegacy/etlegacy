@@ -198,7 +198,7 @@ static cvarTable_t cvarTable[] =
 	{ NULL,                                "g_lms_matchlimit",                    "2",                          CVAR_ARCHIVE,                   0 },
 	{ NULL,                                "g_lms_followTeamOnly",                "1",                          CVAR_ARCHIVE,                   0 },
 	{ NULL,                                "g_heavyWeaponRestriction",            "100",                        CVAR_ARCHIVE | CVAR_SERVERINFO, 0 },
-	{ &cl_profile,                         "cl_profile",                          "",                           CVAR_ROM,                       0 },
+	{ &cl_profile,                         "cl_profile",                          "",                           CVAR_INIT,                      0 },
 	{ &cl_defaultProfile,                  "cl_defaultProfile",                   "",                           CVAR_ROM,                       0 },
 	{ &ui_profile,                         "ui_profile",                          "",                           CVAR_ROM,                       0 },
 	{ &ui_currentCampaign,                 "ui_currentCampaign",                  "0",                          CVAR_ARCHIVE,                   0 },

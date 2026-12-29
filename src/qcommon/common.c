@@ -3031,31 +3031,33 @@ void Com_Init(char *commandLine)
 	// skip the etconfig.cfg if "safe" is on the command line
 	if (!Com_SafeMode())
 	{
-		char *cl_profileStr = Cvar_VariableString("cl_profile");
+		char *cl_profileStr;
+		char *defaultProfile = NULL;
 
 		safeMode = qfalse;
-		if (!cl_profileStr[0])
+
+		(void) FS_ReadFile(DEFAULT_PROFILE_DAT, (void **)&defaultProfile);
+
+		if (defaultProfile)
 		{
-			char *defaultProfile = NULL;
+			char *text_p = defaultProfile;
+			char *token  = COM_Parse(&text_p);
 
-			(void) FS_ReadFile(DEFAULT_PROFILE_DAT, (void **)&defaultProfile);
-
-			if (defaultProfile)
+			if (token && token[0])
 			{
-				char *text_p = defaultProfile;
-				char *token  = COM_Parse(&text_p);
+				Cvar_Set("cl_defaultProfile", token);
 
-				if (token && token[0])
+				// a profile set on the command line takes precedence over the default one
+				if (!Cvar_VariableString("cl_profile")[0])
 				{
-					Cvar_Set("cl_defaultProfile", token);
 					Cvar_Set("cl_profile", token);
 				}
-
-				FS_FreeFile(defaultProfile);
-
-				cl_profileStr = Cvar_VariableString("cl_defaultProfile");
 			}
+
+			FS_FreeFile(defaultProfile);
 		}
+
+		cl_profileStr = Cvar_VariableString("cl_profile");
 
 #ifdef DEDICATED
 		com_pidfile = Cvar_Get("com_pidfile", "etlegacy_server.pid", CVAR_INIT | CVAR_PROTECTED);
