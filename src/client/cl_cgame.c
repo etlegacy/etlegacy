@@ -703,6 +703,7 @@ void CL_ShutdownCGame(void)
 	VM_Call(cgvm, CG_SHUTDOWN);
 	VM_Free(cgvm);
 	cgvm = NULL;
+	FS_VM_CloseFiles(FS_OWNER_CGAME);
 }
 
 /**
@@ -745,7 +746,7 @@ intptr_t CL_CgameSystemCalls(intptr_t *args)
 		Cmd_ArgsBuffer(VMA(1), args[2]);
 		return 0;
 	case CG_FS_FOPENFILE:
-		return FS_FOpenFileByMode(VMA(1), VMA(2), args[3]);
+		return FS_VM_FOpenFile(VMA(1), VMA(2), args[3], FS_OWNER_CGAME);
 	case CG_FS_READ:
 		FS_Read(VMA(1), args[2], args[3]);
 		return 0;

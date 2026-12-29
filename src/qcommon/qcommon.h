@@ -937,6 +937,21 @@ void QDECL FS_Printf(fileHandle_t h, const char *fmt, ...);
 int FS_FOpenFileByMode(const char *qpath, fileHandle_t *f, fsMode_t mode);
 // opens a file for reading, writing, or appending depending on the value of mode
 
+/**
+ * @enum fsOwner_t
+ * @brief Who opened a file: files a mod module leaves open are closed when it is unloaded
+ */
+typedef enum
+{
+	FS_OWNER_ENGINE = 0,
+	FS_OWNER_GAME,
+	FS_OWNER_CGAME,
+	FS_OWNER_UI
+} fsOwner_t;
+
+int FS_VM_FOpenFile(const char *qpath, fileHandle_t *f, fsMode_t mode, fsOwner_t owner);
+void FS_VM_CloseFiles(fsOwner_t owner);
+
 int FS_Seek(fileHandle_t f, long offset, int origin);
 // seek on a file
 

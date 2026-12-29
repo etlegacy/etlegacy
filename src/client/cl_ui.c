@@ -1113,7 +1113,7 @@ intptr_t CL_UISystemCalls(intptr_t *args)
 		Cmd_AddCommand(VMA(1));
 		return 0;
 	case UI_FS_FOPENFILE:
-		return FS_FOpenFileByMode(VMA(1), VMA(2), (fsMode_t)args[3]);
+		return FS_VM_FOpenFile(VMA(1), VMA(2), (fsMode_t)args[3], FS_OWNER_UI);
 	case UI_FS_READ:
 		FS_Read(VMA(1), args[2], args[3]);
 		return 0;
@@ -1381,6 +1381,7 @@ void CL_ShutdownUI(void)
 	VM_Call(uivm, UI_SHUTDOWN);
 	VM_Free(uivm);
 	uivm = NULL;
+	FS_VM_CloseFiles(FS_OWNER_UI);
 }
 
 /**

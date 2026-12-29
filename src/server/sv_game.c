@@ -476,7 +476,7 @@ intptr_t SV_GameSystemCalls(intptr_t *args)
 		Cbuf_ExecuteText(args[1], VMA(2));
 		return 0;
 	case G_FS_FOPEN_FILE:
-		return FS_FOpenFileByMode(VMA(1), VMA(2), args[3]);
+		return FS_VM_FOpenFile(VMA(1), VMA(2), args[3], FS_OWNER_GAME);
 	case G_FS_READ:
 		FS_Read(VMA(1), args[2], args[3]);
 		return 0;
@@ -745,6 +745,7 @@ void SV_ShutdownGameProgs(void)
 	VM_Call(gvm, GAME_SHUTDOWN, qfalse);
 	VM_Free(gvm);
 	gvm = NULL;
+	FS_VM_CloseFiles(FS_OWNER_GAME);
 
 	svcls.TVServer = qfalse;
 }
@@ -798,6 +799,7 @@ void SV_RestartGameProgs(void)
 		return;
 	}
 	VM_Call(gvm, GAME_SHUTDOWN, qtrue);
+	FS_VM_CloseFiles(FS_OWNER_GAME);
 
 	// do a restart instead of a free
 	gvm = VM_Restart(gvm);
