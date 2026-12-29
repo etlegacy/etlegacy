@@ -185,7 +185,11 @@ static void CON_Show(void)
 	CHAR_INFO                  line[MAX_EDIT_LINE];
 	WORD                       attrib;
 
-	GetConsoleScreenBufferInfo(qconsole_hout, &binfo);
+	// fails when the output is redirected (not a console), binfo is not set then
+	if (!GetConsoleScreenBufferInfo(qconsole_hout, &binfo))
+	{
+		return;
+	}
 
 	// if we're in the middle of printf, don't bother writing the buffer
 	if (binfo.dwCursorPosition.X != 0)
