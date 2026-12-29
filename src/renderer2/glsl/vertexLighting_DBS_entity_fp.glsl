@@ -185,9 +185,9 @@ void main()
 	 //we need this for shadows on ents, see flag and stuff
     color.rgb *=(u_LightColor  + u_AmbientColor); 
 #else
-    
-   
-    color.rgb *= (u_LightColor + u_AmbientColor);
+	// same as renderer1: the directed light depends on the angle, the ambient light keeps the unlit side from getting black
+	float lambert = max(dot(normalize(N), L), 0.0);
+	color.rgb *= min(u_AmbientColor + u_LightColor * lambert, 1.0);
 #endif
 
     
