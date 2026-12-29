@@ -165,7 +165,8 @@ qhandle_t RE_RegisterModel(const char *name)
 	model_t   *mod;
 	unsigned  *buf;
 	int       lod;
-	int       ident = 0;
+	int       ident    = 0;
+	int       lodIdent = 0;
 	qboolean  loaded;
 	qhandle_t hModel;
 	int       numLoaded;
@@ -352,6 +353,22 @@ qhandle_t RE_RegisterModel(const char *name)
 		}
 		else
 		{
+			// All lods of a model have to be in the same format: mod->type describes all of them, and MD3 and MDC headers
+			// differ. The most detailed lod decides, so drop the lods loaded before it if they are in the other format.
+			if (lodIdent && lodIdent != ident)
+			{
+				int i;
+
+				Ren_Developer("RE_RegisterModel: '%s' mixes MD3 and MDC lods - ignoring lods above %i\n", name, lod);
+
+				for (i = lod + 1; i < MD3_MAX_LODS; i++)
+				{
+					mod->model.md3[i] = NULL;
+				}
+				mod->numLods = 0;
+			}
+			lodIdent = ident;
+
 			mod->numLods++;
 			numLoaded++;
 		}
