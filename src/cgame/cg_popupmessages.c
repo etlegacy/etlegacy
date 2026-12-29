@@ -44,7 +44,8 @@ struct pmStackItem_s
 {
 	int type;
 	qboolean inuse;
-	int time;
+	int time;                               ///< cg.pmTime the item popped up at, for the stay and fade time
+	int feedStart;                          ///< cg.pmFeedTime the item popped up at, for the time until the next item
 	char message[128];
 	char message2[128];
 	qhandle_t shader;
@@ -201,6 +202,16 @@ void CG_AddToListFront(pmListItem_t **list, pmListItem_t *item)
 }
 
 /**
+ * @brief Set the time the item popped up at
+ * @param[in,out] item
+ */
+static void CG_SetPMItemTime(pmListItem_t *item)
+{
+	item->time      = cg.pmTime;
+	item->feedStart = cg.pmFeedTime;
+}
+
+/**
  * @brief CG_UpdatePMList
  * @param[in] waitingList
  * @param[in] oldList
@@ -215,15 +226,13 @@ void CG_UpdatePMList(pmListItem_t **waitingList, pmListItem_t **oldList, int tim
 
 	if (listItem)
 	{
-		int t = listItem->time + time;
-
-		if (cg.pmTime > t)
+		if (cg.pmFeedTime > listItem->feedStart + time)
 		{
 			if (listItem->next)
 			{
 				// there's another item waiting to come on, so move to old list
-				*waitingList         = listItem->next;
-				(*waitingList)->time = cg.pmTime; // set time we popped up at
+				*waitingList = listItem->next;
+				CG_SetPMItemTime(*waitingList); // set time we popped up at
 
 				if (oldList)
 				{
@@ -241,7 +250,7 @@ void CG_UpdatePMList(pmListItem_t **waitingList, pmListItem_t **oldList, int tim
 			}
 			else
 			{
-				if (cg.pmTime > t + stayTime + fadeTime)
+				if (cg.pmTime > listItem->time + time + stayTime + fadeTime)
 				{
 					// we're gone completely
 					*waitingList    = NULL;
@@ -515,7 +524,7 @@ void CG_AddPMItemEx(popupMessageType_t type, const char *message, const char *me
 	if (!cg_pmWaitingList[stackNum])
 	{
 		cg_pmWaitingList[stackNum] = listItem;
-		listItem->time             = cg.pmTime;
+		CG_SetPMItemTime(listItem);
 	}
 	else
 	{
@@ -611,7 +620,7 @@ void CG_AddPMItemBig(popupMessageBigType_t type, const char *message, qhandle_t 
 	if (!cg_pmWaitingListBig)
 	{
 		cg_pmWaitingListBig = listItem;
-		listItem->time      = cg.pmTime;
+		CG_SetPMItemTime(listItem);
 
 		CG_PMItemBigSound(listItem);
 	}
@@ -685,7 +694,7 @@ void CG_AddPMItemXP(popupMessageXPGainType_t type, const char *message, const ch
 					Q_strncpyz(listItem->message2, va("%s (x%d)", message2, ++listItem->count), sizeof(cg_pmStackXP[0].message2));
 				}
 
-				listItem->time = cg.pmTime;
+				CG_SetPMItemTime(listItem);
 
 				return;
 			}
@@ -757,7 +766,7 @@ void CG_AddPMItemXP(popupMessageXPGainType_t type, const char *message, const ch
 	if (!cg_pmWaitingListXP)
 	{
 		cg_pmWaitingListXP = listItem;
-		listItem->time     = cg.pmTime;
+		CG_SetPMItemTime(listItem);
 	}
 	else
 	{
