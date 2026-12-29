@@ -1833,7 +1833,7 @@ void GLSL_SetUniformVec4(shaderProgram_t *program, int uniformNum, const vec4_t 
 		Ren_Fatal("GLSL_SetUniformVec4: wrong type for uniform %i in program %s\n", uniformNum, program->name);
 	}
 
-	if (Vector4Compare(v, compare))
+	if (Vector4Equals(v, compare))
 	{
 		return;
 	}

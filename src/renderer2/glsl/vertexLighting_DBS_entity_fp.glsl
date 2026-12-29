@@ -163,7 +163,7 @@ void main()
 
 
     // compute final color
-	vec4 color = vec4(diffuse.rgb, 1.0);
+	vec4 color = diffuse; // keep the alpha, blended stages need it
 #if defined(USE_REFLECTIONS) || defined(USE_SPECULAR)
 	color.rgb += specular;
 #endif // end USE_REFLECTIONS || USE_SPECULAR
@@ -174,7 +174,7 @@ void main()
 #else // USE_NORMAL_MAPPING
 
 
-    vec4 color = vec4(diffuse.rgb, 1.0);
+    vec4 color = diffuse; // keep the alpha, blended stages need it
 	
 #endif // end USE_NORMAL_MAPPING
 
@@ -185,9 +185,9 @@ void main()
 	 //we need this for shadows on ents, see flag and stuff
     color.rgb *=(u_LightColor  + u_AmbientColor); 
 #else
-    
-   
-    color.rgb *= (u_LightColor + u_AmbientColor);
+	// same as renderer1: the directed light depends on the angle, the ambient light keeps the unlit side from getting black
+	float lambert = max(dot(normalize(N), L), 0.0);
+	color.rgb *= min(u_AmbientColor + u_LightColor * lambert, 1.0);
 #endif
 
     

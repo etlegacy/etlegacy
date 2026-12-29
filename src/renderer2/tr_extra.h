@@ -210,12 +210,13 @@ qboolean Q_strreplace(char *dest, size_t destsize, const char *find, const char 
 #define DotProduct4(x, y)             ((x)[0] * (y)[0] + (x)[1] * (y)[1] + (x)[2] * (y)[2] + (x)[3] * (y)[3])
 
 /**
- * @brief Vector4Compare
+ * @brief Vector4Equals
+ * @note Not the same as Vector4Compare (vec4_compare), which returns true when the vectors differ
  * @param[in] v1
  * @param[in] v2
  * @return
  */
-static ID_INLINE int Vector4Compare(const vec4_t v1, const vec4_t v2)
+static ID_INLINE int Vector4Equals(const vec4_t v1, const vec4_t v2)
 {
 	if (v1[0] != v2[0] || v1[1] != v2[1] || v1[2] != v2[2] || v1[3] != v2[3])
 	{
