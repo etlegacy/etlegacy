@@ -163,7 +163,7 @@ void main()
 
 
     // compute final color
-	vec4 color = vec4(diffuse.rgb, 1.0);
+	vec4 color = diffuse; // keep the alpha, blended stages need it
 #if defined(USE_REFLECTIONS) || defined(USE_SPECULAR)
 	color.rgb += specular;
 #endif // end USE_REFLECTIONS || USE_SPECULAR
@@ -174,7 +174,7 @@ void main()
 #else // USE_NORMAL_MAPPING
 
 
-    vec4 color = vec4(diffuse.rgb, 1.0);
+    vec4 color = diffuse; // keep the alpha, blended stages need it
 	
 #endif // end USE_NORMAL_MAPPING
 
