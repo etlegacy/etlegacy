@@ -357,6 +357,22 @@ void QDECL Com_DPrintf(const char *fmt, ...)
 }
 
 /**
+ * @brief Leaves the current frame after an error, back to the setjmp in Com_Frame() or Com_Init()
+ *
+ * @note On 64-bit Windows longjmp unwinds every stack frame in between. The error may come from
+ * a game, cgame, ui or renderer library that has been unloaded by now, and Windows ends the
+ * process when it can't find the unwind data of its frames. Without a frame address in the
+ * jump buffer, longjmp only restores the registers, as on the other platforms.
+ */
+NORETURN_MSVC static _attribute((noreturn)) void Com_AbortFrame(void)
+{
+#ifdef _WIN64
+	((_JUMP_BUFFER *)&abortframe)->Frame = 0;
+#endif
+	longjmp(abortframe, -1);
+}
+
+/**
  * @brief Both client and server can use this, and it will do the appropriate thing.
  *
  * @param[in] code
@@ -423,7 +439,7 @@ void QDECL Com_Error(int code, const char *fmt, ...)
 		CL_Disconnect(qtrue);
 		CL_FlushMemory();
 		com_errorEntered = qfalse;
-		longjmp(abortframe, -1);
+		Com_AbortFrame();
 	}
 	else if (code == ERR_DROP || code == ERR_DISCONNECT)
 	{
@@ -432,7 +448,7 @@ void QDECL Com_Error(int code, const char *fmt, ...)
 		CL_Disconnect(qtrue);
 		CL_FlushMemory();
 		com_errorEntered = qfalse;
-		longjmp(abortframe, -1);
+		Com_AbortFrame();
 	}
 #ifndef DEDICATED
 	else if (code == ERR_AUTOUPDATE)
@@ -449,7 +465,7 @@ void QDECL Com_Error(int code, const char *fmt, ...)
 		else
 #endif // FEATURE_AUTOUPDATE
 		{
-			longjmp(abortframe, -1);
+			Com_AbortFrame();
 		}
 	}
 #endif // DEDICATED
