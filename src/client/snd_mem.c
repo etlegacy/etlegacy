@@ -98,7 +98,7 @@ void SND_setup(void)
 	buffer = Com_Allocate(scs * sizeof(sndBuffer));
 	if (!buffer)
 	{
-		Com_Error(ERR_FATAL, "Sound buffer failed to allocate %1.1f megs", (double)(scs / (1024.f * 1024.f)));
+		Com_Error(ERR_FATAL, "Sound buffer failed to allocate %1.1f megs", scs * sizeof(sndBuffer) / (1024.0 * 1024.0));
 	}
 
 	// allocate the stack based hunk allocator
