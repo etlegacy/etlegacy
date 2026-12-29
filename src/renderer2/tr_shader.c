@@ -6317,9 +6317,9 @@ static void ScanAndLoadGuideFiles(void)
 			Ren_Drop("Couldn't load %s (buffer)", filename); // in theory this shouldn't occure anymore - see build single large buffer
 		}
 
-		Q_strcat(s_guideText, s_guideText, "\n");
+		Q_strcat(s_guideText, size, "\n");
 		p = &s_guideText[strlen(s_guideText)];
-        Q_strcat(s_guideText, size - strlen(s_guideText), buffers[i]);
+		Q_strcat(s_guideText, size, buffers[i]);
 		ri.FS_FreeFile(buffers[i]);
 		buffers[i] = p;
 		COM_Compress(p);
