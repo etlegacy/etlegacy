@@ -155,6 +155,8 @@ jmp_buf exit_game;
 
 char *GlobalGameTitle = CLIENT_WINDOW_TITLE;
 
+static qboolean sys_noErrorDialog = qfalse; ///< a fatal error exits at once, for unattended runs
+
 static char binaryPath[MAX_OSPATH]  = { 0 };
 static char installPath[MAX_OSPATH] = { 0 };
 
@@ -614,6 +616,13 @@ void Sys_Error(const char *error, ...)
 	Q_vsnprintf(string, sizeof(string), error, argptr);
 	va_end(argptr);
 
+	if (sys_noErrorDialog)
+	{
+		fprintf(stderr, "%s\n", string);
+		fflush(stderr);
+		Sys_Exit(3);
+	}
+
 #ifdef USE_WINDOWS_CONSOLE
 	Conbuf_AppendText(string);
 	Conbuf_AppendText("\n");
@@ -1049,6 +1058,7 @@ void Sys_ParseArgsShowHelpAndExit(int ret)
 	        "  -h, --help                 Show help and exit\n"
 	        "  -v, --version              Show version and exit\n"
 	        "  --no-config-write          Disable automatic and scripted config writing\n"
+	        "  --no-error-dialog          Exit on a fatal error without waiting for the user\n"
 #ifndef DEDICATED
 	        "  -t, --title <title>        Set the game window title\n"
 #endif
@@ -1160,6 +1170,11 @@ void Sys_ParseArgs(int argc, char **argv)
 		else if (!Q_stricmp(argv[i], "--no-config-write"))
 		{
 			com_noConfigWrite = qtrue;
+			argv[i]           = NULL;
+		}
+		else if (!Q_stricmp(argv[i], "--no-error-dialog"))
+		{
+			sys_noErrorDialog = qtrue;
 			argv[i]           = NULL;
 		}
 		// let's try to catch some errors
