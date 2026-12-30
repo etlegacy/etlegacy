@@ -1439,6 +1439,15 @@ static void IN_WindowFocusLost()
 		// If according to the game flags we should minimize,
 		// then lets actually make sure and ask the windowing system for its opinion.
 		flags = SDL_GetWindowFlags(GLimp_MainWindow());
+
+#if !defined(_WIN32) && !defined(__ANDROID__)
+		// Desktop fullscreen does not change the video mode, so there is nothing to restore by minimizing
+		if ((flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP)
+		{
+			Com_DPrintf("Desktop fullscreen, not minimizing.\n");
+			return;
+		}
+#endif
 #ifndef __ANDROID__
 		if (flags & SDL_WINDOW_FULLSCREEN && flags & SDL_WINDOW_SHOWN && !(flags & SDL_WINDOW_MINIMIZED) && flags & SDL_WINDOW_INPUT_GRABBED)
 		{
