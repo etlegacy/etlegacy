@@ -150,14 +150,18 @@ void G_refHelp_cmd(gentity_t *ent)
 	}
 	else
 	{
-		G_Printf("\nAdditional console commands:\n----------------------------------------------\n");
-		G_Printf("allready putallies <pid> unpause\n");
-		G_Printf("help putaxis <pid> warmup [value]\n");
-		G_Printf("lock speclock warn <pid>\n");
-		G_Printf("pause specunlock\n");
-		G_Printf("remove <pid> unlock\n\n");
+		G_Printf("\nReferee commands:\n------------------------------------------\n");
 
-		G_Printf("Usage: <cmd> [params]\n\n");
+		G_voteHelp(ent, qfalse);
+
+		// logout is only for players
+		G_Printf("^5allready putallies^7 <pid> ^5specunlock warn^7 <pid>\n");
+		G_Printf("^5help putaxis^7 <pid> ^5unlock mute^7 <pid>\n");
+		G_Printf("^5lock remove^7 <pid> ^5unpause unmute^7 <pid>\n");
+		G_Printf("^5pause speclock warmup^7 [value]\n");
+		G_Printf("^5makeshoutcaster^7 <pid> ^5removeshoutcaster^7 <pid>\n\n");
+
+		G_Printf("Usage: ref <cmd> [params]\n\n");
 	}
 }
 

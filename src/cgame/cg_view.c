@@ -2497,6 +2497,9 @@ void CG_DrawActiveFrame(int serverTime, qboolean demoPlayback)
 		cg.frametime = 0;
 	}
 
+	// a pause keeps the popups on screen, but new ones still have to show up
+	cg.pmFeedTime += cg.frametime;
+
 	if (!cgs.matchPaused)
 	{
 		cg.pmTime += cg.frametime;

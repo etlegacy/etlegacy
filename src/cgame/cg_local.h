@@ -1187,6 +1187,7 @@ typedef struct
 	///< is rendering at.
 	int oldTime;                            ///< time at last frame, used for missile trails and prediction checking
 	int pmTime;                             ///< popup message clock: cg.time advance without the paused match time
+	int pmFeedTime;                         ///< popup message queue clock: like pmTime, but also runs while the match is paused
 
 	int physicsTime;                        ///< either cg.snap->time or cg.nextSnap->time
 

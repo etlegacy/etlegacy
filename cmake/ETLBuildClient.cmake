@@ -6,6 +6,15 @@ set(ETL_OUTPUT_DIR "")
 
 if(WIN32)
 	add_executable(etl WIN32 ${COMMON_SRC} ${CLIENT_SRC} ${PLATFORM_SRC} ${PLATFORM_CLIENT_SRC})
+	# a 32-bit process gets 2 GB of address space by default, which the hunk, the
+	# sound memory and the graphics driver can use up: allow 4 GB on 64-bit Windows
+	if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+		if(MSVC)
+			set_property(TARGET etl APPEND_STRING PROPERTY LINK_FLAGS " /LARGEADDRESSAWARE")
+		elseif(MINGW)
+			set_property(TARGET etl APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--large-address-aware")
+		endif()
+	endif()
 elseif(APPLE)
 	# These are vars used in the misc/Info.plist template file
 	# See set_target_properties( ... MACOSX_BUNDLE_INFO_PLIST ...)

@@ -357,6 +357,22 @@ void QDECL Com_DPrintf(const char *fmt, ...)
 }
 
 /**
+ * @brief Leaves the current frame after an error, back to the setjmp in Com_Frame() or Com_Init()
+ *
+ * @note On 64-bit Windows longjmp unwinds every stack frame in between. The error may come from
+ * a game, cgame, ui or renderer library that has been unloaded by now, and Windows ends the
+ * process when it can't find the unwind data of its frames. Without a frame address in the
+ * jump buffer, longjmp only restores the registers, as on the other platforms.
+ */
+NORETURN_MSVC static _attribute((noreturn)) void Com_AbortFrame(void)
+{
+#ifdef _WIN64
+	((_JUMP_BUFFER *)&abortframe)->Frame = 0;
+#endif
+	longjmp(abortframe, -1);
+}
+
+/**
  * @brief Both client and server can use this, and it will do the appropriate thing.
  *
  * @param[in] code
@@ -423,7 +439,7 @@ void QDECL Com_Error(int code, const char *fmt, ...)
 		CL_Disconnect(qtrue);
 		CL_FlushMemory();
 		com_errorEntered = qfalse;
-		longjmp(abortframe, -1);
+		Com_AbortFrame();
 	}
 	else if (code == ERR_DROP || code == ERR_DISCONNECT)
 	{
@@ -432,7 +448,7 @@ void QDECL Com_Error(int code, const char *fmt, ...)
 		CL_Disconnect(qtrue);
 		CL_FlushMemory();
 		com_errorEntered = qfalse;
-		longjmp(abortframe, -1);
+		Com_AbortFrame();
 	}
 #ifndef DEDICATED
 	else if (code == ERR_AUTOUPDATE)
@@ -449,7 +465,7 @@ void QDECL Com_Error(int code, const char *fmt, ...)
 		else
 #endif // FEATURE_AUTOUPDATE
 		{
-			longjmp(abortframe, -1);
+			Com_AbortFrame();
 		}
 	}
 #endif // DEDICATED
@@ -3015,31 +3031,33 @@ void Com_Init(char *commandLine)
 	// skip the etconfig.cfg if "safe" is on the command line
 	if (!Com_SafeMode())
 	{
-		char *cl_profileStr = Cvar_VariableString("cl_profile");
+		char *cl_profileStr;
+		char *defaultProfile = NULL;
 
 		safeMode = qfalse;
-		if (!cl_profileStr[0])
+
+		(void) FS_ReadFile(DEFAULT_PROFILE_DAT, (void **)&defaultProfile);
+
+		if (defaultProfile)
 		{
-			char *defaultProfile = NULL;
+			char *text_p = defaultProfile;
+			char *token  = COM_Parse(&text_p);
 
-			(void) FS_ReadFile(DEFAULT_PROFILE_DAT, (void **)&defaultProfile);
-
-			if (defaultProfile)
+			if (token && token[0])
 			{
-				char *text_p = defaultProfile;
-				char *token  = COM_Parse(&text_p);
+				Cvar_Set("cl_defaultProfile", token);
 
-				if (token && token[0])
+				// a profile set on the command line takes precedence over the default one
+				if (!Cvar_VariableString("cl_profile")[0])
 				{
-					Cvar_Set("cl_defaultProfile", token);
 					Cvar_Set("cl_profile", token);
 				}
-
-				FS_FreeFile(defaultProfile);
-
-				cl_profileStr = Cvar_VariableString("cl_defaultProfile");
 			}
+
+			FS_FreeFile(defaultProfile);
 		}
+
+		cl_profileStr = Cvar_VariableString("cl_profile");
 
 #ifdef DEDICATED
 		com_pidfile = Cvar_Get("com_pidfile", "etlegacy_server.pid", CVAR_INIT | CVAR_PROTECTED);

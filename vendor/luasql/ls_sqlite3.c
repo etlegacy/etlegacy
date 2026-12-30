@@ -184,6 +184,12 @@ static int cur_fetch(lua_State *L)
 	else
 	{
 		cur->first_fetch = 0;
+
+		/* conn_execute already did the first step: without a row the result is empty */
+		if (sqlite3_data_count(vm) == 0)
+		{
+			return finalize(L, cur);
+		}
 	}
 
 	if (lua_istable(L, 2))

@@ -338,6 +338,7 @@ typedef struct
 	int zipFileLen;
 	qboolean zipFile;
 	qboolean pipe;                      ///< opened with popen, and needs pclose
+	fsOwner_t owner;
 	char name[MAX_ZPATH];
 } fileHandleData_t;
 
@@ -5404,6 +5405,46 @@ int FS_FOpenFileByMode(const char *qpath, fileHandle_t *f, fsMode_t mode)
 	fsh[*f].handleSync = sync;
 
 	return r;
+}
+
+/**
+ * @brief Opens a file for a mod module, and remembers which one
+ * @param[in] qpath
+ * @param[in,out] f
+ * @param[in] mode
+ * @param[in] owner
+ * @return
+ */
+int FS_VM_FOpenFile(const char *qpath, fileHandle_t *f, fsMode_t mode, fsOwner_t owner)
+{
+	int r = FS_FOpenFileByMode(qpath, f, mode);
+
+	if (f && *f > 0 && *f < MAX_FILE_HANDLES)
+	{
+		fsh[*f].owner = owner;
+	}
+
+	return r;
+}
+
+/**
+ * @brief Closes the files a mod module has left open. Call it when the module is
+ * unloaded: nothing else can close them, and they would add up over map changes
+ * until no file handle is free.
+ * @param[in] owner
+ */
+void FS_VM_CloseFiles(fsOwner_t owner)
+{
+	int i;
+
+	for (i = 1; i < MAX_FILE_HANDLES; i++)
+	{
+		if (fsh[i].handleFiles.file.o && fsh[i].owner == owner)
+		{
+			Com_Printf(S_COLOR_YELLOW "WARNING: closing file '%s' (handle %i) left open by the mod\n", fsh[i].name, i);
+			FS_FCloseFile(i);
+		}
+	}
 }
 
 /**

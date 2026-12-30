@@ -2583,6 +2583,18 @@ void CL_Frame(int msec)
 		SCR_DebugGraph(cls.realFrametime * 0.25f);
 	}
 
+	// the pid file is in the directory of the active profile, follow a profile switched in the menu,
+	// otherwise its pid file is not removed on exit and looks like a crash on the next start
+	if (cl_profile->modified)
+	{
+		cl_profile->modified = qfalse;
+
+		if (com_pidfile)
+		{
+			Cvar_Set("com_pidfile", va("profiles/%s/profile.pid", cl_profile->string));
+		}
+	}
+
 	// see if we need to update any userinfo
 	CL_CheckUserinfo();
 

@@ -4096,6 +4096,32 @@ splinePath_t *BG_GetSplineData(int number, qboolean *backwards)
 }
 
 /**
+ * @brief Aligns the side arm state (silencer / riflenade launcher attached) with the given weapon
+ * @param[in] silencedSideArm - current state, see pmoveExt_t
+ * @param[in] weapon
+ * @return the new state, unchanged for weapons that don't affect it
+ */
+int BG_SideArmStateForWeapon(int silencedSideArm, weapon_t weapon)
+{
+	const weaponTable_t *weap = GetWeaponTableData(weapon);
+
+	if ((weap->type & WEAPON_TYPE_PISTOL) && !(weap->attributes & WEAPON_ATTRIBUT_AKIMBO))
+	{
+		return (weap->attributes & WEAPON_ATTRIBUT_SILENCED) ? (silencedSideArm | 1) : (silencedSideArm & ~1);
+	}
+	else if (weap->type & WEAPON_TYPE_RIFLE)
+	{
+		return silencedSideArm & ~2;
+	}
+	else if (weap->type & WEAPON_TYPE_RIFLENADE)
+	{
+		return silencedSideArm | 2;
+	}
+
+	return silencedSideArm;
+}
+
+/**
  * @brief BG_MaxAmmoForWeapon
  * @param[in] weaponNum
  * @param[in] skill

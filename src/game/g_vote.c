@@ -979,19 +979,19 @@ int G_Referee_v(gentity_t *ent, unsigned int dwVoteIndex, char *arg, char *arg2,
 	{
 		int pid;
 
-		if (!vote_allow_referee.integer && !ent->client->sess.referee)
+		if (!vote_allow_referee.integer && ent && !ent->client->sess.referee)
 		{
 			G_voteDisableMessage(ent, arg);
 			return G_INVALID;
 		}
 
-		if (!ent->client->sess.referee && level.numPlayingClients < 3)
+		if (ent && !ent->client->sess.referee && level.numPlayingClients < 3)
 		{
 			G_refPrintf(ent, "Sorry, not enough clients in the game to vote for a referee");
 			return G_INVALID;
 		}
 
-		if (ent->client->sess.referee && trap_Argc() == 2)
+		if ((!ent || ent->client->sess.referee) && trap_Argc() == 2)
 		{
 			G_playersMessage(ent);
 			return G_INVALID;
@@ -1454,13 +1454,13 @@ int G_Unreferee_v(gentity_t *ent, unsigned int dwVoteIndex, char *arg, char *arg
 	{
 		int pid;
 
-		if (!vote_allow_referee.integer && !ent->client->sess.referee)
+		if (!vote_allow_referee.integer && ent && !ent->client->sess.referee)
 		{
 			G_voteDisableMessage(ent, arg);
 			return G_INVALID;
 		}
 
-		if (ent->client->sess.referee && trap_Argc() == 2)
+		if ((!ent || ent->client->sess.referee) && trap_Argc() == 2)
 		{
 			G_playersMessage(ent);
 			return G_INVALID;
@@ -1803,15 +1803,19 @@ int G_ShuffleTeams_NoRestart_v(gentity_t *ent, unsigned int dwVoteIndex, char *a
  * @param[in] ent
  * @param dwVoteIndex - unused
  * @param[in] arg
- * @param[in] arg2
- * @param fRefereeCmd - unused
+ * @param[in,out] arg2
+ * @param[in] fRefereeCmd
  * @return
+ *
+ * @note The server console isn't on a team, so it has to name the team that surrenders
  */
 int G_Surrender_v(gentity_t *ent, unsigned int dwVoteIndex, char *arg, char *arg2, qboolean fRefereeCmd)
 {
 	// Vote request (vote is being initiated)
 	if (arg)
 	{
+		team_t team;
+
 		if (!vote_allow_surrender.integer)
 		{
 			return G_INVALID;
@@ -1820,10 +1824,32 @@ int G_Surrender_v(gentity_t *ent, unsigned int dwVoteIndex, char *arg, char *arg
 		{
 			return G_INVALID;
 		}
-		Q_strncpyz(arg2,
-		           (ent->client->sess.sessionTeam == TEAM_AXIS) ?
-		           "[AXIS]" : "[ALLIES]",
-		           VOTE_MAXSTRING);
+
+		if (ent)
+		{
+			team = ent->client->sess.sessionTeam;
+		}
+		else if (!Q_stricmp(arg2, "axis"))
+		{
+			team = TEAM_AXIS;
+		}
+		else if (!Q_stricmp(arg2, "allies"))
+		{
+			team = TEAM_ALLIES;
+		}
+		else
+		{
+			G_refPrintf(ent, "Usage: ref surrender <axis|allies>");
+			return G_INVALID;
+		}
+
+		// a referee command is carried out right away, without a vote that sets the team
+		if (fRefereeCmd)
+		{
+			level.voteInfo.voteTeam = team;
+		}
+
+		Q_strncpyz(arg2, (team == TEAM_AXIS) ? "[AXIS]" : "[ALLIES]", VOTE_MAXSTRING);
 	}
 	// Vote action (vote has passed)
 	else if (g_gamestate.integer == GS_PLAYING)

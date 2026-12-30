@@ -455,27 +455,9 @@ void CG_TransitionPlayerState(playerState_t *ps, playerState_t *ops)
 		// saves the state of sidearm (riflegrenade weapon is considered as one too)
 		if (revived)
 		{
-			// in case the player was revived after alt switching, use the server selected weapon
-			if (GetWeaponTableData(ps->weapon)->weapAlts && (ops->weapon != ps->weapon))
-			{
-				if ((GetWeaponTableData(ps->weapon)->type & WEAPON_TYPE_PISTOL) && GetWeaponTableData(ps->weapon)->attributes & WEAPON_ATTRIBUT_SILENCED
-				    && !(GetWeaponTableData(ps->weapon)->attributes & WEAPON_ATTRIBUT_AKIMBO))
-				{
-					cg.pmext.silencedSideArm |= 1;
-				}
-				else if (GetWeaponTableData(ps->weapon)->type & WEAPON_TYPE_RIFLENADE)
-				{
-					cg.pmext.silencedSideArm |= 2;
-				}
-				else    // safe to use old sidearm state
-				{
-					cg.pmext.silencedSideArm = oldsilencedSideArm;
-				}
-			}
-			else
-			{
-				cg.pmext.silencedSideArm = oldsilencedSideArm;
-			}
+			// the player may have died in the middle of an alt weapon switch (e.g. right after firing the riflenade),
+			// so the state must match the weapon the server has given back
+			cg.pmext.silencedSideArm = BG_SideArmStateForWeapon(oldsilencedSideArm, (weapon_t)ps->weapon);
 		}
 	}
 

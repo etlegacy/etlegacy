@@ -77,6 +77,7 @@
 #include FT_LCD_FILTER_H
 
 #define FONT_SIZE 256
+#define FONT_SIZE_MAX 2048 ///< the 32 bit copy of a larger image doesn't fit in the default zone memory (com_zoneMegs)
 #define DPI 72
 
 #define _FLOOR(x)  ((x) & -64)
@@ -534,6 +535,12 @@ static qboolean R_LoadScalableFont(const char *fontName, int pointSize, fontInfo
 	// scale image size based on screen height, use the next higher power of two
 	for (imageSize = FONT_SIZE; imageSize < (float)FONT_SIZE * (glConfig.vidHeight / (float)SCREEN_HEIGHT); imageSize <<= 1)
 		;
+
+	// at large render heights (r_scale) use more images instead of a larger one
+	if (imageSize > FONT_SIZE_MAX)
+	{
+		imageSize = FONT_SIZE_MAX;
+	}
 
 	// do not exceed maxTextureSize
 	if (imageSize > glConfig.maxTextureSize)
