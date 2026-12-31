@@ -173,6 +173,19 @@ void SV_CL_ConfigstringInfoChanged(int csnum)
 		else
 		{
 			Cvar_SetSafe(key, value);
+
+			// existing cvars might be missing the info flag
+			if (csnum == CS_SERVERINFO)
+			{
+				if (!(cvar_flags & (CVAR_SERVERINFO | CVAR_SERVERINFO_NOUPDATE)))
+				{
+					Cvar_Get(key, value, CVAR_SERVER_CREATED | CVAR_SERVERINFO);
+				}
+			}
+			else if (!(cvar_flags & CVAR_WOLFINFO))
+			{
+				Cvar_Get(key, value, CVAR_SERVER_CREATED | CVAR_WOLFINFO);
+			}
 		}
 	}
 }

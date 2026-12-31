@@ -504,7 +504,7 @@ void CG_LoadLocations(void)
 	int          fLen;         // length of the file
 	char         fBuffer[MAX_BUFFER]; // buffer to read the file into
 	char         message[128] = "\0"; // location description
-	char         temp[128]    = "\0"; // temporary buffer
+	char         temp[128]    = "\0"; // temporary buffer, longer fields are cut off
 	int          x            = 0; // x-coord of the location
 	int          y            = 0; // y-coord of the location
 	int          z            = 0; // z-coord of the location
@@ -544,8 +544,8 @@ void CG_LoadLocations(void)
 
 	CG_Printf(S_COLOR_BLUE "LoadLocations: ^9location data for map ^2%s ^9loaded\n", cgs.rawmapname);
 
-	// start parsing!
-	while (p < fLen)
+	// start parsing, stop when the location list is full
+	while (p < fLen && cgs.numLocations < MAX_C_LOCATIONS)
 	{
 		// skip line breaks, so comments are detected at the start of every line
 		if (fBuffer[p] == '\n' || fBuffer[p] == '\r')
@@ -585,7 +585,11 @@ void CG_LoadLocations(void)
 			// grab the x-coord
 			while (p < fLen && fBuffer[p] != ' ')
 			{
-				temp[t++] = fBuffer[p++];
+				if (t < sizeof(temp) - 1)
+				{
+					temp[t++] = fBuffer[p];
+				}
+				p++;
 			}
 			temp[t] = '\0';
 			x       = Q_atoi(temp);
@@ -602,7 +606,11 @@ void CG_LoadLocations(void)
 			// grab the y-coord
 			while (p < fLen && fBuffer[p] != ' ')
 			{
-				temp[t++] = fBuffer[p++];
+				if (t < sizeof(temp) - 1)
+				{
+					temp[t++] = fBuffer[p];
+				}
+				p++;
 			}
 			temp[t] = '\0';
 			y       = Q_atoi(temp);
@@ -619,7 +627,11 @@ void CG_LoadLocations(void)
 			// grab the z-coord
 			while (p < fLen && fBuffer[p] != ' ')
 			{
-				temp[t++] = fBuffer[p++];
+				if (t < sizeof(temp) - 1)
+				{
+					temp[t++] = fBuffer[p];
+				}
+				p++;
 			}
 			temp[t] = '\0';
 			z       = Q_atoi(temp);
@@ -639,7 +651,11 @@ void CG_LoadLocations(void)
 				// ignore quotation marks
 				if (fBuffer[p] != '\"')
 				{
-					temp[t++] = fBuffer[p++];
+					if (t < sizeof(temp) - 1)
+					{
+						temp[t++] = fBuffer[p];
+					}
+					p++;
 				}
 				else
 				{

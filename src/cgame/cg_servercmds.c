@@ -304,6 +304,19 @@ void CG_ParseDemoVersion(void)
 }
 
 /**
+ * @brief CG_ParseLimboTime
+ * @param[in] info
+ * @param[in] key
+ * @return limbo time in msec, never 0
+ */
+static int CG_ParseLimboTime(const char *info, const char *key)
+{
+	int limboTime = Q_atoi(Info_ValueForKey(info, key));
+
+	return limboTime > 0 ? limboTime : 30000;
+}
+
+/**
  * @brief This is called explicitly when the gamestate is first received,
  * and whenever the server updates any serverinfo flagged cvars
  */
@@ -331,9 +344,9 @@ void CG_ParseServerinfo(void)
 
 	// prolly should parse all CS_SERVERINFO keys automagically, but I don't want to break anything that might be improperly set for wolf SP, so I'm just parsing MP relevant stuff here
 	trap_Cvar_Set("g_redlimbotime", Info_ValueForKey(info, "g_redlimbotime"));
-	cg_redlimbotime.integer = Q_atoi(Info_ValueForKey(info, "g_redlimbotime"));
+	cg_redlimbotime.integer = CG_ParseLimboTime(info, "g_redlimbotime");
 	trap_Cvar_Set("g_bluelimbotime", Info_ValueForKey(info, "g_bluelimbotime"));
-	cg_bluelimbotime.integer = Q_atoi(Info_ValueForKey(info, "g_bluelimbotime"));
+	cg_bluelimbotime.integer = CG_ParseLimboTime(info, "g_bluelimbotime");
 	cgs.weaponRestrictions   = Q_atoi(Info_ValueForKey(info, "g_heavyWeaponRestriction")) * 0.01f;
 
 	cgs.minclients = Q_atoi(Info_ValueForKey(info, "g_minGameClients")); //  overloaded for ready counts
