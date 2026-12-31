@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Fog pass of instanced foliage (RB_FogPass): renderer1's
 // RB_CalcFogTexCoords() per vertex of each instance from the fog volume's
@@ -7,17 +8,15 @@
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest;
-	vec4 fogColor;
-	vec4 fogParams;
-	vec4 clipPlane;
 	vec4 color;  // fog color
 	vec4 fogS;   // s = dot(pos, fogS) + fogS.w
 	vec4 fogT;   // t = dot(pos, fogT) + fogT.w + fogEye.x
 	vec4 fogEye;
 } pc;
+
+#include "view_data.glsl"
 
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec2 inUV;
@@ -95,6 +94,9 @@ bool FoliageInstanceColor(out vec4 color)
 	return true;
 }
 
+// every pass computes the position the same way (depthFunc equal stages)
+invariant gl_Position;
+
 void main()
 {
 	precise vec3 pos = inPos + inOrigin;
@@ -110,13 +112,14 @@ void main()
 		return;
 	}
 
-	gl_Position  = pc.mvp * vec4(pos, 1.0);
+	precise vec3 eyePos = vec3(dot(pc.modelView[0], vec4(pos, 1.0)), dot(pc.modelView[1], vec4(pos, 1.0)), dot(pc.modelView[2], vec4(pos, 1.0)));
+	gl_Position  = view.projection * vec4(eyePos, 1.0);
 	precise float fogS = Dot3(pos, pc.fogS.xyz) + pc.fogS.w;
 	precise float fogT = Dot3(pos, pc.fogT.xyz) + pc.fogT.w;
 
 	fogT        += pc.fogEye.x;
 	fragUV       = vec2(fogS, fogT);
 	fragColor    = pc.color;
-	fragEyePos   = (pc.modelView * vec4(pos, 1.0)).xyz;
+	fragEyePos   = eyePos;
 	fragFogDepth = -fragEyePos.z;
 }

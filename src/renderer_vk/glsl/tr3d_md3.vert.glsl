@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // GPU-animated MD3/MDC vertex shader (single texture): interpolates the
 // vertex between the entity's oldframe and frame like renderer1's
@@ -25,17 +26,15 @@
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest; // y: 1 tcGen environment, 2 fog pass
-	vec4 fogColor;
-	vec4 fogParams;
-	vec4 clipPlane;
 	vec4 lightDir;  // entity lightDir (model space), w = stage alpha
 	vec4 ambient;   // entity ambientLight or constant color (0..255), w = flags
 	vec4 directed;  // entity directedLight (0..255)
 	vec4 lerp;      // newXyzScale, oldXyzScale, newNormalScale, oldNormalScale (< 0: no interpolation)
 } pc;
+
+#include "view_data.glsl"
 
 // tr.sinTable[16 * k] and [16 * k - 1] as 256 pairs, then r_anormals
 layout(set = 1, binding = 0) uniform MeshTables
@@ -96,6 +95,9 @@ float Dot3(vec3 a, vec3 b)
 
 	return d;
 }
+
+// every pass computes the position the same way (depthFunc equal stages)
+invariant gl_Position;
 
 void main()
 {
@@ -184,7 +186,8 @@ void main()
 		fragUV = inUV;
 	}
 
-	gl_Position  = pc.mvp * vec4(pos, 1.0);
-	fragEyePos   = (pc.modelView * vec4(pos, 1.0)).xyz;
+	precise vec3 eyePos = vec3(dot(pc.modelView[0], vec4(pos, 1.0)), dot(pc.modelView[1], vec4(pos, 1.0)), dot(pc.modelView[2], vec4(pos, 1.0)));
+	gl_Position  = view.projection * vec4(eyePos, 1.0);
+	fragEyePos   = eyePos;
 	fragFogDepth = -fragEyePos.z;
 }

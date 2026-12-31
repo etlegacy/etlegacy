@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // GPU-skinned MDM vertex shader (single texture): skins the skin buffer's
 // vertex with the surface's bones, as renderer1's RB_MDM_SurfaceAnim() does
@@ -13,16 +14,14 @@
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest; // y: 1 tcGen environment, 2 fog pass
-	vec4 fogColor;
-	vec4 fogParams;
-	vec4 clipPlane;
 	vec4 lightDir;  // entity lightDir (model space), w = stage alpha
 	vec4 ambient;   // entity ambientLight or constant color (0..255)
 	vec4 directed;  // entity directedLight (0..255)
 } pc;
+
+#include "view_data.glsl"
 
 // one surface's bones, indexed by the surface-local bone of each weight:
 // rows[3 * b + r] = (matrix[r][0..2], translation[r])
@@ -79,6 +78,9 @@ vec3 BonePoint(uint b, vec3 offset)
 	return vec3(dot(bones.rows[3u * b], p), dot(bones.rows[3u * b + 1u], p), dot(bones.rows[3u * b + 2u], p));
 }
 
+// every pass computes the position the same way (depthFunc equal stages)
+invariant gl_Position;
+
 void main()
 {
 	vec3 pos = inWeights.x * BonePoint(inBones.x, inOffset0) +
@@ -125,8 +127,9 @@ void main()
 		fragUV = inUV;
 	}
 
-	gl_Position  = pc.mvp * vec4(pos, 1.0);
+	precise vec3 eyePos = vec3(dot(pc.modelView[0], vec4(pos, 1.0)), dot(pc.modelView[1], vec4(pos, 1.0)), dot(pc.modelView[2], vec4(pos, 1.0)));
+	gl_Position  = view.projection * vec4(eyePos, 1.0);
 	fragColor    = vec4(light / 255.0, pc.lightDir.w);
-	fragEyePos   = (pc.modelView * vec4(pos, 1.0)).xyz;
+	fragEyePos   = eyePos;
 	fragFogDepth = -fragEyePos.z;
 }

@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Lightmapped (base * lightmap) static 3D geometry fragment shader with
 // the dlight pass folded in (static batches, tr3d_lm_static_dlight.vert):
@@ -13,14 +14,11 @@ layout(set = 1, binding = 0) uniform sampler2D uLightmap;
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest; // x: 0=off, 1=GT_0, 2=LT_80, 3=GE_80; y: texenv 0=modulate, 1=add, 2=replace, 3=decal
-	                // z: fog mode 0=linear, 1=exp (GL_EXP); w: fog density (exp)
-	vec4 fogColor;
-	vec4 fogParams; // x: fog enabled, y: start, z: end, w: clip plane enabled
-	vec4 clipPlane; // portal/mirror eye-space clip plane (xyz=normal, w=dist)
 } pc;
+
+#include "view_data.glsl"
 
 layout(location = 0) in vec2 fragUV0;
 layout(location = 1) in vec2 fragUV1;
@@ -57,12 +55,9 @@ void main()
 	}
 
 	// Portal/mirror clip plane (see tr3d.frag.glsl for details).
-	if (pc.fogParams.w > 0.5)
+	if (dot(fragEyePos, view.clipPlane.xyz) + view.clipPlane.w < 0.0)
 	{
-		if (dot(fragEyePos, pc.clipPlane.xyz) + pc.clipPlane.w < 0.0)
-		{
-			discard;
-		}
+		discard;
 	}
 
 	if (pc.alphaTest.x > 0.5)
@@ -81,22 +76,22 @@ void main()
 		}
 	}
 
-	if (pc.fogParams.x > 0.5)
+	if (view.fogParams.x > 0.5)
 	{
 		float fogFactor;
 
-		if (pc.alphaTest.z > 0.5)
+		if (view.fogParams.w > 0.5)
 		{
 			// GL_EXP: f = e^(-density * z)
-			fogFactor = clamp(exp(-pc.alphaTest.w * fragFogDepth), 0.0, 1.0);
+			fogFactor = clamp(exp(-view.fogColor.w * fragFogDepth), 0.0, 1.0);
 		}
 		else
 		{
 			// GL_LINEAR: f = (end - z) / (end - start)
-			fogFactor = clamp((pc.fogParams.z - fragFogDepth) / max(pc.fogParams.z - pc.fogParams.y, 0.001), 0.0, 1.0);
+			fogFactor = clamp((view.fogParams.z - fragFogDepth) / max(view.fogParams.z - view.fogParams.y, 0.001), 0.0, 1.0);
 		}
 
-		color.rgb = mix(pc.fogColor.rgb, color.rgb, fogFactor);
+		color.rgb = mix(view.fogColor.rgb, color.rgb, fogFactor);
 	}
 
 	// one combined light (r_dynamicLight 1) or one pass per light (2);

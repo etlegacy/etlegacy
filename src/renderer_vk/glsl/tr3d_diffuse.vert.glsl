@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Single-texture 3D vertex shader for rgbGen lightingDiffuse stages
 // (models): computes renderer1's RB_CalcDiffuseColor() per vertex from the
@@ -10,16 +11,14 @@
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest;
-	vec4 fogColor;
-	vec4 fogParams;
-	vec4 clipPlane;
 	vec4 lightDir;  // entity lightDir (model space), w unused
 	vec4 ambient;   // entity ambientLight (0..255), w unused
 	vec4 directed;  // entity directedLight (0..255), w unused
 } pc;
+
+#include "view_data.glsl"
 
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec2 inUV;
@@ -31,14 +30,18 @@ layout(location = 1) out vec4 fragColor;
 layout(location = 2) out float fragFogDepth;
 layout(location = 3) out vec3 fragEyePos;
 
+// every pass computes the position the same way (depthFunc equal stages)
+invariant gl_Position;
+
 void main()
 {
 	int  dp    = clamp(int(64.0 * dot(inNormal, pc.lightDir.xyz)), 0, 63);
 	vec3 light = min(floor(pc.ambient.rgb + (float(dp) / 63.0) * pc.directed.rgb), vec3(255.0));
 
-	gl_Position  = pc.mvp * vec4(inPos, 1.0);
+	precise vec3 eyePos = vec3(dot(pc.modelView[0], vec4(inPos, 1.0)), dot(pc.modelView[1], vec4(inPos, 1.0)), dot(pc.modelView[2], vec4(inPos, 1.0)));
+	gl_Position  = view.projection * vec4(eyePos, 1.0);
 	fragUV       = inUV;
 	fragColor    = vec4(light / 255.0, inColor.a);
-	fragEyePos   = (pc.modelView * vec4(inPos, 1.0)).xyz;
+	fragEyePos   = eyePos;
 	fragFogDepth = -fragEyePos.z;
 }

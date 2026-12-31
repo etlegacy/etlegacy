@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Two-stage 3D vertex shader (VK_Draw3DTwoStage): passes both stages'
 // texture coords and colors (computed on the CPU by ComputeColors() /
@@ -7,14 +8,12 @@
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest;
-	vec4 fogColor;
-	vec4 fogParams;
-	vec4 clipPlane;
 	vec4 blend1;    // stage 1 blendFunc: x = GLS_SRCBLEND_*, y = GLS_DSTBLEND_* >> 4
 } pc;
+
+#include "view_data.glsl"
 
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec2 inUV0;
@@ -29,13 +28,17 @@ layout(location = 3) out vec4 fragColor1;
 layout(location = 4) out float fragFogDepth;
 layout(location = 5) out vec3 fragEyePos;
 
+// every pass computes the position the same way (depthFunc equal stages)
+invariant gl_Position;
+
 void main()
 {
-	gl_Position  = pc.mvp * vec4(inPos, 1.0);
+	precise vec3 eyePos = vec3(dot(pc.modelView[0], vec4(inPos, 1.0)), dot(pc.modelView[1], vec4(inPos, 1.0)), dot(pc.modelView[2], vec4(inPos, 1.0)));
+	gl_Position  = view.projection * vec4(eyePos, 1.0);
 	fragUV0      = inUV0;
 	fragUV1      = inUV1;
 	fragColor0   = inColor0;
 	fragColor1   = inColor1;
-	fragEyePos   = (pc.modelView * vec4(inPos, 1.0)).xyz;
+	fragEyePos   = eyePos;
 	fragFogDepth = -fragEyePos.z;
 }

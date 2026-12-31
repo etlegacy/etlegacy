@@ -181,6 +181,11 @@ if(FEATURE_RENDERER_VULKAN)
 	set(VK_SHADER_SPVS "")
 	include(cmake/ETLVkShaders.cmake)
 
+	set(VK_SHADER_INCLUDE_FILES "")
+	foreach(VK_SHADER_INCLUDE ${VK_SHADER_INCLUDES})
+		list(APPEND VK_SHADER_INCLUDE_FILES "${CMAKE_SOURCE_DIR}/src/renderer_vk/glsl/${VK_SHADER_INCLUDE}")
+	endforeach()
+
 	foreach(VK_SHADER_SRC_NAME ${VK_SHADER_NAMES})
 		set(VK_SHADER_SRC "${CMAKE_SOURCE_DIR}/src/renderer_vk/glsl/${VK_SHADER_SRC_NAME}")
 
@@ -198,7 +203,7 @@ if(FEATURE_RENDERER_VULKAN)
 			add_custom_command(
 				OUTPUT ${VK_SHADER_SPV}
 				COMMAND $<TARGET_PROPERTY:glslc_binary,GLSLC_EXECUTABLE> ${VK_GLSL_ARGS} ${VK_SHADER_SRC} -o ${VK_SHADER_SPV}
-				DEPENDS ${VK_SHADER_SRC} glslc_binary
+				DEPENDS ${VK_SHADER_SRC} ${VK_SHADER_INCLUDE_FILES} glslc_binary
 				COMMENT "Compiling Vulkan shader ${VK_SHADER_SRC_NAME}"
 				VERBATIM
 			)

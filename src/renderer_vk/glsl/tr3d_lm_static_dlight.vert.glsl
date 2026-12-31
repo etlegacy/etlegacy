@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Static world geometry vertex shader (base * lightmap) for dynamically lit
 // batches: tr3d_lm_static.vert plus renderer1's RB_ComputeDlightColors() per
@@ -9,15 +10,13 @@
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest;
-	vec4 fogColor;
-	vec4 fogParams;
-	vec4 clipPlane;
 	vec4 colorMul;
 	vec4 colorAdd;
 } pc;
+
+#include "view_data.glsl"
 
 // the batch's dlights (VK_Draw3DStatic): light l = lights[3l] (origin in
 // model space, radius), lights[3l + 1] (color * 255, intensity),
@@ -64,16 +63,20 @@ vec3 AddDlight(int l, vec3 color)
 	return min(color + vec3(ivec3(c.rgb * modulate)), vec3(255.0));
 }
 
+// every pass computes the position the same way (depthFunc equal stages)
+invariant gl_Position;
+
 void main()
 {
 	int count = int(dl.info.x);
 	int i;
 
-	gl_Position  = pc.mvp * vec4(inPos, 1.0);
+	precise vec3 eyePos = vec3(dot(pc.modelView[0], vec4(inPos, 1.0)), dot(pc.modelView[1], vec4(inPos, 1.0)), dot(pc.modelView[2], vec4(inPos, 1.0)));
+	gl_Position  = view.projection * vec4(eyePos, 1.0);
 	fragUV0      = inUV0;
 	fragUV1      = inUV1;
 	fragColor    = inColor * pc.colorMul + pc.colorAdd;
-	fragEyePos   = (pc.modelView * vec4(inPos, 1.0)).xyz;
+	fragEyePos   = eyePos;
 	fragFogDepth = -fragEyePos.z;
 
 	for (i = 0; i < 8; i++)

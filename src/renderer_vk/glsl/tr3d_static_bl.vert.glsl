@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // tr3d_static.vert for merged world batches (bindless textures, multi-draw
 // indirect): the stage's colors and texture slot come from the draw's
@@ -6,13 +7,11 @@
 
 layout(push_constant) uniform PushConstants
 {
-	mat4 mvp;
-	mat4 modelView;
+	vec4 modelView[3]; // model-view matrix rows 1-3 (row 4 is 0 0 0 1)
 	vec4 alphaTest;
-	vec4 fogColor;
-	vec4 fogParams;
-	vec4 clipPlane;
 } pc;
+
+#include "view_data.glsl"
 
 // per-draw data of a merged world batch (VK_FlushWorldBatch), indexed by
 // the draw's firstInstance: bindless texture slots and the stage's
@@ -42,14 +41,18 @@ layout(location = 2) out float fragFogDepth;
 layout(location = 3) out vec3 fragEyePos;
 layout(location = 4) flat out uint fragTexture;
 
+// every pass computes the position the same way (depthFunc equal stages)
+invariant gl_Position;
+
 void main()
 {
 	WorldDraw d = draws[gl_InstanceIndex];
 
-	gl_Position  = pc.mvp * vec4(inPos, 1.0);
+	precise vec3 eyePos = vec3(dot(pc.modelView[0], vec4(inPos, 1.0)), dot(pc.modelView[1], vec4(inPos, 1.0)), dot(pc.modelView[2], vec4(inPos, 1.0)));
+	gl_Position  = view.projection * vec4(eyePos, 1.0);
 	fragUV       = inUV;
 	fragColor    = inColor * d.colorMul + d.colorAdd;
-	fragEyePos   = (pc.modelView * vec4(inPos, 1.0)).xyz;
+	fragEyePos   = eyePos;
 	fragFogDepth = -fragEyePos.z;
 	fragTexture  = d.textures.x;
 }
