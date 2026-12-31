@@ -330,7 +330,8 @@ jobs:
       ${{ !cancelled() && needs.pre-flight.result == 'success' && needs.vk-shaders.result == 'success' &&
       (needs.pre-flight.outputs.release != 'true' || needs.merge-mods.result == 'success') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # macOS releases also wait for Apple's notarization.
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 60 || 30 }}
     defaults:
       run:
         shell: ${{ startsWith(matrix.os, 'windows') && 'cmd' || 'bash' }}
@@ -341,6 +342,7 @@ jobs:
       # Secrets cannot be tested in step conditions directly. Forks have no
       # SignPath token, so their releases stay unsigned instead of failing.
       SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      MACOS_SIGN: ${{ secrets.MACOS_CERTIFICATE != '' }}
     strategy:
       fail-fast: false
       matrix: *platforms
@@ -398,8 +400,78 @@ jobs:
         if: steps.exe.outcome == 'success'
         run: copy /y signed-exe\etl.exe build\etl.exe
 
+      # macOS releases are signed with the Developer ID certificate of the
+      # project's Apple account and the DMG is notarized, so Gatekeeper lets
+      # players open it. easybuild.sh signs when ETL_MACOS_SIGN_IDENTITY is set.
+      - name: Import the macOS signing certificate
+        id: macos-sign
+        if: runner.os == 'macOS' && needs.pre-flight.outputs.release == 'true' && env.MACOS_SIGN == 'true'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          # The certificate's SHA-1 hash, unambiguous where its name might not be
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / { print $2; exit }')
+          test -n "$identity"
+          echo "ETL_MACOS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "ETL_MACOS_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+
       - name: Generate packages
         run: ${{ matrix.package }} ${{ runner.os == 'macOS' && '-vk' || '' }}
+
+      - name: Notarize the macOS DMG
+        if: steps.macos-sign.outcome == 'success'
+        working-directory: build
+        timeout-minutes: 30
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          key="$RUNNER_TEMP/notary.p8"
+          printf '%s\n' "$APPLE_API_KEY" > "$key"
+          auth=(--key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
+          for dmg in etlegacy-*.dmg; do
+            xcrun notarytool submit "$dmg" "${auth[@]}" --wait --timeout 25m --output-format json > "$RUNNER_TEMP/notary.json" || true
+            cat "$RUNNER_TEMP/notary.json"
+            id=$(jq -r '.id // empty' "$RUNNER_TEMP/notary.json")
+            status=$(jq -r '.status // empty' "$RUNNER_TEMP/notary.json")
+            if [ "$status" != "Accepted" ]; then
+              # The log names each file Apple rejected and why.
+              [ -n "$id" ] && xcrun notarytool log "$id" "${auth[@]}"
+              echo "::error::Notarization of $dmg failed: ${status:-no result}"
+              exit 1
+            fi
+            # Attach the ticket, so the first start also passes offline.
+            xcrun stapler staple "$dmg"
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature --verbose "$dmg"
+
+            # Check the app the way Gatekeeper sees it after the download.
+            mount=$(mktemp -d)
+            hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" > /dev/null
+            status=0
+            for app in "$mount"/*/*.app; do
+              spctl --assess --type execute --verbose "$app" || status=1
+            done
+            hdiutil detach "$mount" -force > /dev/null
+            [ "$status" = 0 ]
+          done
+          rm -f "$key"
+
+      - name: Remove the macOS signing keychain
+        if: always() && steps.macos-sign.outcome != 'skipped' && env.ETL_MACOS_KEYCHAIN != ''
+        run: security delete-keychain "$ETL_MACOS_KEYCHAIN"
 
       - name: Collect binaries and libraries
         shell: bash

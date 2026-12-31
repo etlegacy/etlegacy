@@ -922,7 +922,51 @@ create_osx_dmg() {
     magick convert "${_SRC}"/misc/osx-dmg-background.jpg -resize 1280x720 -font "${_SRC}"/misc/din1451alt.ttf -pointsize 40 -fill 'rgb(85,85,85)' -draw "text 165,710 '${ETLEGACY_SHORT_VERSION}'" osx-dmg-background@2x.jpg
 
     set_osx_folder_icon_tooled
+    sign_osx_folder
     create_ready_osx_dmg
+    sign_osx_file "etlegacy-${ETLEGACY_VERSION}.dmg"
+}
+
+sign_osx_file() {
+    # Developer ID signature with the hardened runtime, which notarization requires
+    if [ -z "${ETL_MACOS_SIGN_IDENTITY}" ]; then
+        return
+    fi
+    codesign --force --timestamp --options runtime --sign "${ETL_MACOS_SIGN_IDENTITY}" "$@"
+    check_exit
+}
+
+sign_osx_folder() {
+    # Sign the binaries of the DMG folder when ETL_MACOS_SIGN_IDENTITY names a
+    # Developer ID Application certificate in the keychain (CI releases), so
+    # the DMG can be notarized. Without it the build stays as linked (ad hoc).
+    if [ -z "${ETL_MACOS_SIGN_IDENTITY}" ]; then
+        return
+    fi
+
+    echo "Signing the macOS binaries"
+    local entitlements="${_SRC}/misc/etl.entitlements"
+    local app file
+
+    # Executables and libraries outside the app: etlded, the renderers and
+    # the mod's server libraries. Executables get the entitlements, as they
+    # load mod libraries that we did not sign.
+    while IFS= read -r -d '' file; do
+        case "$(file -b "${file}")" in
+        *Mach-O*executable*) sign_osx_file --entitlements "${entitlements}" "${file}" ;;
+        *Mach-O*) sign_osx_file "${file}" ;;
+        esac
+    done < <(find ETLegacy -type f -not -path "*.app/*" -print0)
+
+    # The app from the inside out: its frameworks first, then the bundle
+    while IFS= read -r -d '' app; do
+        while IFS= read -r -d '' file; do
+            sign_osx_file "${file}"
+        done < <(find "${app}/Contents/Frameworks" -type f -name "*.dylib" -print0 2>/dev/null)
+        sign_osx_file --entitlements "${entitlements}" "${app}"
+        codesign --verify --strict --verbose=2 "${app}"
+        check_exit
+    done < <(find ETLegacy -type d -name "*.app" -prune -print0)
 }
 
 run_package() {
