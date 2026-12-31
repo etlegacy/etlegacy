@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Lightmapped (base * lightmap) static 3D geometry vertex
 // shader, used by RB_StageIteratorLightmappedMultitexture (and the
@@ -10,14 +11,7 @@ layout(push_constant) uniform PushConstants
 	vec4 alphaTest; // unused for the lightmapped path, kept for layout parity
 } pc;
 
-// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
-layout(set = 3, binding = 0) uniform ViewData
-{
-	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
-	vec4 fogColor;   // rgb, w: density (exponential fog)
-	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
-	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
-} view;
+#include "view_data.glsl"
 
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec2 inUV0;

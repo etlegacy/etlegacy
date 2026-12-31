@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Fog pass of a merged world batch (RB_FogPass on a GPU-culled group):
 // renderer1's RB_CalcFogTexCoords() per vertex from the fog volume's s/t
@@ -11,14 +12,7 @@ layout(push_constant) uniform PushConstants
 	vec4 alphaTest;
 } pc;
 
-// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
-layout(set = 3, binding = 0) uniform ViewData
-{
-	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
-	vec4 fogColor;   // rgb, w: density (exponential fog)
-	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
-	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
-} view;
+#include "view_data.glsl"
 
 // per-draw data of a merged world batch (VK_FlushWorldBatch), indexed by
 // the draw's firstInstance: bindless texture slots and the stage's

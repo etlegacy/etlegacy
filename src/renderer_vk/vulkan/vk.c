@@ -218,7 +218,7 @@ typedef struct
 // (projection, global fog, portal clip plane). A per-frame ring of entries;
 // a new one is written only when the state differs from the recent ones
 // (VK_CurrentViewOffset()), so fog toggled off and on per stage reuses them.
-// std140 layout, mirrored by the shaders' ViewData block.
+// std140 layout, mirrored by the shaders' ViewData block (glsl/view_data.glsl).
 typedef struct
 {
 	float projection[16];    // already in Vulkan clip space (VK_SetProjectionMatrix)
@@ -230,7 +230,6 @@ typedef struct
 #define VK_VIEW_MAX_ENTRIES       4096 // per frame slot
 #define VK_VIEW_RECENT            8    // entries compared before writing a new one
 #define VK_VIEW_SET               3    // Vulkan guarantees maxBoundDescriptorSets >= 4
-#define VK_VIEW_NO_SET            0xffffffffu
 
 // foliage instance buffer entry (VK_VERTS_FOLIAGE): instance origin and
 // color, and its index & 3 in its surface (RB_SurfaceFoliage's distance radix)
@@ -6960,12 +6959,18 @@ static void VK_BindPipelineCached(VkPipeline pipeline)
 }
 
 /**
- * @brief Called after every graphics descriptor set bind: a bind with another
- * pipeline layout than the view set's may disturb it (a bind with the same
- * layout keeps the higher sets).
+ * @brief Binds descriptor sets 0..count-1 of the frame's command buffer. Every
+ * graphics bind of them goes through here, as it also updates the tracked
+ * state: the next cached bind binds again, and the view set is bound again
+ * if this layout isn't the one it was bound with (such a bind may disturb it,
+ * one with the same layout keeps the higher sets). Use it directly for sets
+ * with dynamic offsets, VK_BindDescriptorSetsCached() for the others.
  */
-static void VK_NoteSetsBound(VkPipelineLayout layout)
+static void VK_BindDescriptorSets(VkPipelineLayout layout, uint32_t count, const VkDescriptorSet *sets, uint32_t numOffsets, const uint32_t *offsets)
 {
+	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, count, sets, numOffsets, offsets);
+	vk.boundSetLayout = VK_NULL_HANDLE;
+	vk.boundSetCount  = 0;
 	if (vk.viewBoundLayout != layout)
 	{
 		vk.viewBoundLayout = VK_NULL_HANDLE;
@@ -6995,29 +7000,13 @@ static void VK_BindDescriptorSetsCached(VkPipelineLayout layout, uint32_t count,
 		}
 	}
 
-	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, count, sets, 0, NULL);
-	VK_NoteSetsBound(layout);
+	VK_BindDescriptorSets(layout, count, sets, 0, NULL);
 	vk.boundSetLayout = layout;
 	vk.boundSetCount  = count;
 	for (i = 0; i < count && i < ARRAY_LEN(vk.boundSets); i++)
 	{
 		vk.boundSets[i] = sets[i];
 	}
-}
-
-/**
- * @brief Index of the view data set in a 3D pipeline layout (VK_VIEW_SET),
- * VK_VIEW_NO_SET for the other layouts.
- */
-static uint32_t VK_ViewSetIndex(VkPipelineLayout layout)
-{
-	if (layout != VK_NULL_HANDLE &&
-	    (layout == vk.scenePipelineLayout || layout == vk.sceneLMPipelineLayout || layout == vk.sceneBindlessPipelineLayout ||
-	     layout == vk.skinPipelineLayout || layout == vk.staticDlightPipelineLayout || layout == vk.sceneMD3BLPipelineLayout))
-	{
-		return VK_VIEW_SET;
-	}
-	return VK_VIEW_NO_SET;
 }
 
 /**
@@ -7111,14 +7100,12 @@ static uint32_t VK_CurrentViewOffset(void)
  */
 static void VK_BindViewData(VkPipelineLayout layout, uint32_t offset)
 {
-	uint32_t index = VK_ViewSetIndex(layout);
-
-	if (index == VK_VIEW_NO_SET || (vk.viewBoundLayout == layout && vk.viewBoundOffset == offset))
+	if (vk.viewBoundLayout == layout && vk.viewBoundOffset == offset)
 	{
 		return;
 	}
 
-	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, index, 1, &vk.viewSet, 1, &offset);
+	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, VK_VIEW_SET, 1, &vk.viewSet, 1, &offset);
 	vk.viewBoundLayout = layout;
 	vk.viewBoundOffset = offset;
 }
@@ -9197,13 +9184,8 @@ static void VK_FlushModelBatch(void)
 		                       vk.mbKeys[k].header, sizeof(vk.mbKeys[k].header));
 		if (k == 0)
 		{
-			// set 2 (the mesh normal tables) has a dynamic offset: bind
-			// directly, the next cached bind rebinds
-			vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.sceneMD3BLPipelineLayout, 0, 3, sets, 1,
-			                        &vk.meshTablesOffset);
-			VK_NoteSetsBound(vk.sceneMD3BLPipelineLayout);
-			vk.boundSetLayout = VK_NULL_HANDLE;
-			vk.boundSetCount  = 0;
+			// set 2 (the mesh normal tables) has a dynamic offset
+			VK_BindDescriptorSets(vk.sceneMD3BLPipelineLayout, 3, sets, 1, &vk.meshTablesOffset);
 		}
 		VK_BindArenaBuffers(vk.mbKeys[k].vertexBuffer, vk.mbKeys[k].indexBuffer);
 		VK_BindViewData(vk.sceneMD3BLPipelineLayout, vk.mbKeys[k].viewOffset);
@@ -9738,14 +9720,11 @@ static void VK_Draw3DStatic(shaderCommands_t *input, int numIndexes, VkDescripto
 	{
 		VkDescriptorSet dlSets[3];
 
-		// set 2 has a dynamic offset: bind directly, the next cached bind rebinds
+		// set 2 has a dynamic offset
 		dlSets[0] = sets[0];
 		dlSets[1] = sets[1];
 		dlSets[2] = vk.boneSet;
-		vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 3, dlSets, 1, &dlightOffset);
-		VK_NoteSetsBound(layout);
-		vk.boundSetLayout = VK_NULL_HANDLE;
-		vk.boundSetCount  = 0;
+		VK_BindDescriptorSets(layout, 3, dlSets, 1, &dlightOffset);
 	}
 	else
 	{
@@ -9780,17 +9759,13 @@ static void VK_DrawFoliageInstances(const shaderCommands_t *input, const image_t
 	VkDeviceSize    zero = 0;
 	int             i;
 
-	// sets 1 and 2 have dynamic offsets: bind the sets directly and make
-	// the next cached bind rebind
+	// sets 1 and 2 have dynamic offsets
 	sets[0]       = (VkDescriptorSet)image->vkDescriptorSet;
 	sets[1]       = vk.boneSet;
 	sets[2]       = vk.boneSet;
 	dynOffsets[0] = input->vkFoliageCullOffset;
 	dynOffsets[1] = input->vkFoliageCullOffset;
-	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.skinPipelineLayout, 0, 3, sets, 2, dynOffsets);
-	VK_NoteSetsBound(vk.skinPipelineLayout);
-	vk.boundSetLayout = VK_NULL_HANDLE;
-	vk.boundSetCount  = 0;
+	VK_BindDescriptorSets(vk.skinPipelineLayout, 3, sets, 2, dynOffsets);
 
 	VK_BindArenaBuffers(vk.staticWorldBuffer, vk.sceneIndexArenaBuffer);
 	vkCmdBindVertexBuffers(vk.commandBuffer, 1, 1, &vk.foliageInstanceBuffer, &zero);
@@ -10009,17 +9984,13 @@ static void VK_Draw3DSkinned(shaderCommands_t *input, const image_t *image, unsi
 
 	VK_PushConstantsCached(vk.skinPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
 
-	// sets 1 and 2 have dynamic offsets: bind the sets directly and make
-	// the next cached bind rebind
+	// sets 1 and 2 have dynamic offsets
 	sets[0]       = descriptorSet;
 	sets[1]       = vk.boneSet;
 	sets[2]       = vk.boneSet;
 	dynOffsets[0] = input->vkSkinBoneOffset;
 	dynOffsets[1] = input->vkEnvOffset;
-	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.skinPipelineLayout, 0, 3, sets, 2, dynOffsets);
-	VK_NoteSetsBound(vk.skinPipelineLayout);
-	vk.boundSetLayout = VK_NULL_HANDLE;
-	vk.boundSetCount  = 0;
+	VK_BindDescriptorSets(vk.skinPipelineLayout, 3, sets, 2, dynOffsets);
 
 	VK_BindArenaBuffers(vk.skinBuffer, vk.sceneIndexArenaBuffer);
 	VK_BindSceneView(vk.skinPipelineLayout);
@@ -10108,17 +10079,13 @@ static void VK_Draw3DMesh(shaderCommands_t *input, const image_t *image, unsigne
 	VK_BindPipelineCached(pipeline);
 	VK_PushConstantsCached(vk.skinPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
 
-	// sets 1 and 2 have dynamic offsets: bind directly, the next cached
-	// bind rebinds
+	// sets 1 and 2 have dynamic offsets
 	sets[0]       = descriptorSet;
 	sets[1]       = vk.boneSet;
 	sets[2]       = vk.boneSet;
 	dynOffsets[0] = vk.meshTablesOffset;
 	dynOffsets[1] = input->vkEnvOffset;
-	vkCmdBindDescriptorSets(vk.commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.skinPipelineLayout, 0, 3, sets, 2, dynOffsets);
-	VK_NoteSetsBound(vk.skinPipelineLayout);
-	vk.boundSetLayout = VK_NULL_HANDLE;
-	vk.boundSetCount  = 0;
+	VK_BindDescriptorSets(vk.skinPipelineLayout, 3, sets, 2, dynOffsets);
 
 	buffers[0] = buffers[1] = buffers[2] = buffers[3] = buffers[4] = vk.meshBuffer;
 	offsets[0] = input->vkMeshNewOfs;

@@ -42,6 +42,12 @@ set(VK_SHADER_NAMES
 	"tr3d_soft_ms.frag.glsl"
 )
 
+# Files the shaders include (GL_GOOGLE_include_directive), relative to the
+# glsl directory. Not compiled on their own; a change recompiles every shader.
+set(VK_SHADER_INCLUDES
+	"view_data.glsl"
+)
+
 # etl_vk_shader_stage(<file name> <stage var>)
 # The shader stage (vertex/fragment/compute) of a .vert/.frag/.comp.glsl file.
 function(etl_vk_shader_stage _NAME _STAGE_VAR)

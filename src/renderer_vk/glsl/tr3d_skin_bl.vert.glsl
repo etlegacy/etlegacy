@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // tr3d_skin.vert for merged model batches (bindless textures, multi-draw
 // indirect, tr3d_bl.frag): the bones are read from the bone arena at the
@@ -47,14 +48,7 @@ layout(std430, set = 1, binding = 2) readonly buffer Bones
 uint boneBase;
 
 
-// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
-layout(set = 3, binding = 0) uniform ViewData
-{
-	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
-	vec4 fogColor;   // rgb, w: density (exponential fog)
-	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
-	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
-} view;
+#include "view_data.glsl"
 
 layout(location = 0) in vec2 inUV;
 layout(location = 1) in vec3 inNormal;

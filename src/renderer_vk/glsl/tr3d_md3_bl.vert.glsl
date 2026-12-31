@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // tr3d_md3.vert for merged model batches (bindless textures, multi-draw
 // indirect, tr3d_bl.frag): the vertices are read from the mesh buffer at
@@ -63,14 +64,7 @@ layout(set = 2, binding = 0) uniform MeshTables
 
 
 
-// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
-layout(set = 3, binding = 0) uniform ViewData
-{
-	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
-	vec4 fogColor;   // rgb, w: density (exponential fog)
-	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
-	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
-} view;
+#include "view_data.glsl"
 
 layout(location = 0) out vec2 fragUV;
 layout(location = 1) out vec4 fragColor;

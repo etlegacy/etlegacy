@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // tr3d.frag for soft particles (r_softParticles, VK_SoftParticleMode()):
 // sprites and polys fade out where they come close to the scene behind them
@@ -16,14 +17,7 @@ layout(push_constant) uniform PushConstants
 	vec4 soft1;     // x: distance from the camera where the fade in starts, y: 1 / its length
 } pc;
 
-// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
-layout(set = 3, binding = 0) uniform ViewData
-{
-	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
-	vec4 fogColor;   // rgb, w: density (exponential fog)
-	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
-	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
-} view;
+#include "view_data.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D uTexture;
 layout(set = 1, binding = 0) uniform sampler2D uSceneDepth;

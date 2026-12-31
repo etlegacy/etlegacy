@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // Static world geometry vertex shader (base * lightmap) for dynamically lit
 // batches: tr3d_lm_static.vert plus renderer1's RB_ComputeDlightColors() per
@@ -15,14 +16,7 @@ layout(push_constant) uniform PushConstants
 	vec4 colorAdd;
 } pc;
 
-// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
-layout(set = 3, binding = 0) uniform ViewData
-{
-	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
-	vec4 fogColor;   // rgb, w: density (exponential fog)
-	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
-	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
-} view;
+#include "view_data.glsl"
 
 // the batch's dlights (VK_Draw3DStatic): light l = lights[3l] (origin in
 // model space, radius), lights[3l + 1] (color * 255, intensity),

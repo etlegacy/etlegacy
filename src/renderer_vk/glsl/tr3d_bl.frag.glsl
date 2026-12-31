@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
 
 // tr3d.frag for merged world batches: samples the draw's texture slot in
@@ -16,14 +17,7 @@ layout(push_constant) uniform PushConstants
 	vec4 alphaTest; // x: 0=off, 1=GT_0, 2=LT_80, 3=GE_80
 } pc;
 
-// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
-layout(set = 3, binding = 0) uniform ViewData
-{
-	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
-	vec4 fogColor;   // rgb, w: density (exponential fog)
-	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
-	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
-} view;
+#include "view_data.glsl"
 
 // bindless textures and the shared samplers; a texture index holds the slot
 // in its low 12 bits and the sampler above them (VK_BindlessIndex())

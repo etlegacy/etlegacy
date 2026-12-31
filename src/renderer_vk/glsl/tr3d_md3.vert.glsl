@@ -1,4 +1,5 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 
 // GPU-animated MD3/MDC vertex shader (single texture): interpolates the
 // vertex between the entity's oldframe and frame like renderer1's
@@ -33,14 +34,7 @@ layout(push_constant) uniform PushConstants
 	vec4 lerp;      // newXyzScale, oldXyzScale, newNormalScale, oldNormalScale (< 0: no interpolation)
 } pc;
 
-// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
-layout(set = 3, binding = 0) uniform ViewData
-{
-	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)
-	vec4 fogColor;   // rgb, w: density (exponential fog)
-	vec4 fogParams;  // x: fog enabled, y: start, z: end, w: 1 = exponential (GL_EXP)
-	vec4 clipPlane;  // portal/mirror eye-space clip plane, (0, 0, 0, 1) without one
-} view;
+#include "view_data.glsl"
 
 // tr.sinTable[16 * k] and [16 * k - 1] as 256 pairs, then r_anormals
 layout(set = 1, binding = 0) uniform MeshTables
