@@ -861,29 +861,43 @@ set_osx_folder_icon_tooled() {
 }
 
 create_ready_osx_dmg() {
-    # Create the DMG json
-    cat <<END >etlegacy-dmg.json
-{
-  "title": "ET Legacy $ETLEGACY_SHORT_VERSION",
-  "icon": "${_SRC}/misc/etl.icns",
-  "background": "osx-dmg-background.jpg",
-  "window": {
-    "size": {
-      "width": 640,
-      "height": 390
-    }
-  },
-  "contents": [
-    { "x": 456, "y": 250, "type": "link", "path": "/Applications" },
-    { "x": 192, "y": 250, "type": "file", "path": "ETLegacy" }
-  ]
+    # Builds the DMG installer with only the tools macOS ships
+    python3 "${_SRC}/misc/macos/make-dmg.py" \
+        --volname "ET Legacy $ETLEGACY_SHORT_VERSION" \
+        --background osx-dmg-background.jpg --background-2x osx-dmg-background@2x.jpg \
+        --icon "${_SRC}/misc/etl.icns" --window 640x400 \
+        --item ETLegacy:192,250 --link /Applications:456,250 \
+        "etlegacy-${ETLEGACY_VERSION}.dmg"
+    check_exit
 }
-END
 
-    # using appdmg nodejs application to generate the actual DMG installer
-    # https://github.com/LinusU/node-appdmg
-    npm i -D appdmg@0.6.6
-    npx appdmg etlegacy-dmg.json "etlegacy-${ETLEGACY_VERSION}.dmg"
+create_osx_dmg_plate() {
+    # The plate under each icon name in the DMG window, as worn metal with
+    # scratches: 86x18 points, drawn at twice the size (the grain and scratches
+    # at 200x44, then scaled down). Finder draws the names
+    # black in light mode and white in dark mode; the plate's average gray
+    # #767676 gives both the same contrast, so the grain and wear stay centered
+    # on it. The seeds and scratch lines are fixed, so every build looks alike.
+    local w=172 h=36 r=8
+    magick -size 200x44 xc:'#767676' \
+        \( -size 200x44 xc:gray50 -seed 11 -attenuate 1 +noise Random -channel G -separate +channel \
+        -blur 0x5 -auto-level -fx "(u-mean)*0.16+0.5" \) \
+        -compose mathematics -define compose:args=0,1,1,-0.5 -composite -compose over \
+        -seed 7 -attenuate 0.3 +noise Gaussian -colorspace gray \
+        -fill none -strokewidth 1 \
+        -stroke 'rgba(255,255,255,0.28)' -draw "line 14,9 46,13" -draw "line 121,29 158,24" -draw "line 150,10 183,8" -draw "line 60,35 71,33" \
+        -stroke 'rgba(255,255,255,0.14)' -draw "line 40,17 97,22" -draw "line 101,7 112,12" -draw "line 165,30 190,35" -draw "line 6,30 15,27" \
+        -stroke 'rgba(0,0,0,0.28)' -draw "line 30,33 61,28" -draw "line 133,14 151,18" -draw "line 178,33 191,25" \
+        -stroke 'rgba(0,0,0,0.15)' -draw "line 8,21 18,29" -draw "line 82,26 125,31" -draw "line 104,36 112,34" -draw "line 52,6 79,8" \
+        -resize ${w}x${h}\! \
+        -stroke 'rgba(255,255,255,0.35)' -draw "line $r,1 $((w - r)),1" \
+        -stroke 'rgba(0,0,0,0.35)' -draw "line $r,$((h - 2)) $((w - r)),$((h - 2))" \
+        \( -size ${w}x${h} xc:black -fill white -stroke none -draw "roundrectangle 0,0 $((w - 1)),$((h - 1)) $r,$r" \
+        -seed 3 -spread 1.5 -blur 0x0.6 \) -alpha off -compose copy_opacity -composite -compose over \
+        \( +clone -background black -shadow 60x2+0+2 \) +swap -background none -layers merge +repage \
+        osx-dmg-plate@2x.png
+    # The shadow adds 4 pixels left and 2 above the plate (2 and 1 at 1x).
+    magick osx-dmg-plate@2x.png -resize 50% osx-dmg-plate.png
 }
 
 create_osx_dmg() {
@@ -893,13 +907,8 @@ create_osx_dmg() {
         return
     fi
 
-    if ! app_exists "node"; then
-        echo "Missing nodejs skipping OSX installer creation"
-        return
-    fi
-
-    if ! app_exists "npx"; then
-        echo "Missing npx skipping OSX installer creation"
+    if ! app_exists "python3"; then
+        echo "Missing python3 skipping OSX installer creation"
         return
     fi
 
@@ -918,8 +927,12 @@ create_osx_dmg() {
     # Generate the DMG background
     # using the Graphics Magick
     # brew install graphicsmagick
-    magick convert "${_SRC}"/misc/osx-dmg-background.jpg -resize 640x360 -font "${_SRC}"/misc/din1451alt.ttf -pointsize 20 -fill 'rgb(85,85,85)' -draw "text 80,355 '${ETLEGACY_SHORT_VERSION}'" osx-dmg-background.jpg
-    magick convert "${_SRC}"/misc/osx-dmg-background.jpg -resize 1280x720 -font "${_SRC}"/misc/din1451alt.ttf -pointsize 40 -fill 'rgb(85,85,85)' -draw "text 165,710 '${ETLEGACY_SHORT_VERSION}'" osx-dmg-background@2x.jpg
+    # extended with white at the bottom to the window height, so the bottom
+    # strip with the version is never cut off by the window, and with a plate
+    # under each icon for its name
+    create_osx_dmg_plate
+    magick convert "${_SRC}"/misc/osx-dmg-background.jpg -resize 640x360 -font "${_SRC}"/misc/din1451alt.ttf -pointsize 20 -fill 'rgb(85,85,85)' -draw "text 80,355 '${ETLEGACY_SHORT_VERSION}'" osx-dmg-plate.png -geometry +146+296 -composite osx-dmg-plate.png -geometry +410+296 -composite -background white -gravity north -extent 640x400 osx-dmg-background.jpg
+    magick convert "${_SRC}"/misc/osx-dmg-background.jpg -resize 1280x720 -font "${_SRC}"/misc/din1451alt.ttf -pointsize 40 -fill 'rgb(85,85,85)' -draw "text 165,710 '${ETLEGACY_SHORT_VERSION}'" osx-dmg-plate@2x.png -geometry +292+592 -composite osx-dmg-plate@2x.png -geometry +820+592 -composite -background white -gravity north -extent 1280x800 osx-dmg-background@2x.jpg
 
     set_osx_folder_icon_tooled
     sign_osx_folder
