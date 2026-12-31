@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "windows-binaries" (sign-binaries in ci.yml).
+  Keep it the same as the one stored in the SignPath project.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file-set>
+      <include path="win/etl.exe" />
+      <include path="win/etlded.exe" />
+      <include path="win/renderer_*.dll" max-matches="unbounded" />
+      <include path="win/legacy/*.dll" max-matches="unbounded" />
+      <include path="win64/etl.exe" />
+      <include path="win64/etlded.exe" />
+      <include path="win64/renderer_*.dll" max-matches="unbounded" />
+      <include path="win64/legacy/*.dll" max-matches="unbounded" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
