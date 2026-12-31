@@ -91,6 +91,7 @@ void *Sys_LoadDll(const char *name, qboolean useSystemLib);
 //       As the module entryPoints (vmMain) in jk2 use fixed arg0 to arg11 we can't use "..." around here or we end up with undefined behavior.
 //       See: https://developer.apple.com/documentation/apple-silicon/addressing-architectural-differences-in-your-macos-code
 void *Sys_LoadGameDll(const char *name, qboolean extract, VM_EntryPoint_t *entryPoint, intptr_t (*systemcalls)(intptr_t, ...));
+const char *Sys_GameLibraryBlocked(void);
 void Sys_UnloadDll(void *dllHandle);
 void Sys_ParseArgs(int argc, char **argv);
 void Sys_BuildCommandLine(int argc, char **argv, char *buffer, size_t bufferSize);

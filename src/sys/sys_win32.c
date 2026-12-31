@@ -42,6 +42,7 @@
 #include "win_resource.h"
 #include "sys_local.h"
 #include "sys_win32.h"
+#include "sys_loadlib.h"
 
 #include <windows.h>
 #include <lmerr.h>
@@ -101,11 +102,103 @@ size_t Sys_StringToWideCharArray(const char *string, wchar_t *output, size_t len
 	return length;
 }
 
+// kept because GetLastError() may change before Sys_LibraryError()
+static DWORD sys_libraryError;
+
+/**
+ * @brief Sys_LoadLibrary
+ * @param[in] library
+ * @return
+ */
 void *Sys_LoadLibrary(const char *library)
 {
 	wchar_t libPath[MAX_OSPATH];
+	HMODULE handle;
+
 	Sys_StringToWideCharArray(library, libPath, MAX_OSPATH);
-	return LoadLibraryW(libPath);
+	handle           = LoadLibraryW(libPath);
+	sys_libraryError = handle ? 0 : GetLastError();
+	return handle;
+}
+
+/**
+ * @brief Sys_LoadFunction
+ * @param[in] handle
+ * @param[in] name
+ * @return
+ */
+void *Sys_LoadFunction(void *handle, const char *name)
+{
+	void *func = (void *)GetProcAddress((HMODULE)handle, name);
+
+	sys_libraryError = func ? 0 : GetLastError();
+	return func;
+}
+
+/**
+ * @brief Sys_LibraryError
+ * @return
+ */
+const char *Sys_LibraryError(void)
+{
+	static char message[640];
+	wchar_t     wtext[200];
+	char        text[600];
+	DWORD       len;
+
+	if (!sys_libraryError)
+	{
+		return "no error";
+	}
+
+	// wide, as the message is in the user's language
+	len = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, sys_libraryError,
+	                     MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), wtext, ARRAY_LEN(wtext), NULL);
+
+	// drop the trailing line break and period
+	while (len > 0 && (wtext[len - 1] == L'\r' || wtext[len - 1] == L'\n' || wtext[len - 1] == L'.' || wtext[len - 1] == L' '))
+	{
+		len--;
+	}
+	wtext[len] = L'\0';
+
+	if (len && Sys_WideCharArrayToString(wtext, text, sizeof(text)) != (size_t)-1)
+	{
+		Com_sprintf(message, sizeof(message), "%s (error %lu)", text, (unsigned long)sys_libraryError);
+	}
+	else
+	{
+		Com_sprintf(message, sizeof(message), "error %lu", (unsigned long)sys_libraryError);
+	}
+
+	return message;
+}
+
+/**
+ * @brief Sys_LibraryBlocked
+ * @return qtrue if a security policy or an antivirus blocked the last library
+ */
+qboolean Sys_LibraryBlocked(void)
+{
+	// the App Control codes are missing from older SDK / mingw-w64 headers
+	switch (sys_libraryError)
+	{
+	case 225:  // ERROR_VIRUS_INFECTED
+	case 226:  // ERROR_VIRUS_DELETED
+	case 577:  // ERROR_INVALID_IMAGE_HASH
+	case 1260: // ERROR_ACCESS_DISABLED_BY_POLICY
+	case 4551: // ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION
+	case 4556: // ERROR_SYSTEM_INTEGRITY_REPUTATION_MALICIOUS
+	case 4557: // ERROR_SYSTEM_INTEGRITY_REPUTATION_PUA
+	case 4558: // ERROR_SYSTEM_INTEGRITY_REPUTATION_DANGEROUS_EXT
+	case 4559: // ERROR_SYSTEM_INTEGRITY_REPUTATION_OFFLINE
+	case 4580: // ERROR_SYSTEM_INTEGRITY_REPUTATION_UNFRIENDLY_FILE
+	case 4581: // ERROR_SYSTEM_INTEGRITY_REPUTATION_UNATTAINABLE
+	case 4582: // ERROR_SYSTEM_INTEGRITY_REPUTATION_EXPLICIT_DENY_FILE
+		return qtrue;
+	default:
+		return qfalse;
+	}
 }
 
 /**

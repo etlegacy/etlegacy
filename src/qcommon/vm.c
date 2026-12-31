@@ -453,6 +453,13 @@ vm_t *VM_Restart(vm_t *vm)
 
 void VM_Error(errorParm_t errorParm, const char *module, const char *filename)
 {
+	const char *blocked = Sys_GameLibraryBlocked();
+
+	if (blocked)
+	{
+		Com_Error(errorParm, "%s", va("VM_Create on %s failed\n\nThe system blocked loading ^2%s^*:\n%s", module, filename, blocked));
+	}
+
 #if ARCH_X86
 	Com_Error(errorParm, "%s", va("VM_Create on %s failed\n\nMake sure ^2%s ^*exists in the mod's folder you're trying to run.", module, filename));
 #else
