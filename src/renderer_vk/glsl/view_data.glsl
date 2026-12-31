@@ -1,7 +1,4 @@
-// Included by every 3D shader, not a shader of its own (VK_SHADER_INCLUDES in
-// cmake/ETLVkShaders.cmake).
-//
-// per-view data (vkViewData_t, set VK_VIEW_SET in every 3D pipeline layout)
+// per-view data (vkViewData_t), included by every 3D shader
 layout(set = 3, binding = 0) uniform ViewData
 {
 	mat4 projection; // Vulkan clip space (VK_SetProjectionMatrix)

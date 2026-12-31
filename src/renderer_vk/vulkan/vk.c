@@ -200,25 +200,18 @@ typedef struct
 #define VK_MESH_TABLE_FLOATS      (2 * VK_MESH_SIN_PAIRS + 4 * NUMMDCVERTEXNORMALS)
 
 // Scene push constants, at most 128 bytes (the least Vulkan guarantees):
-// vec4 modelView[3] (the model-view matrix's first three rows; the projection,
-// fog and clip plane are per view, vkViewData_t) and vec4 alphaTest (x alpha
-// test mode, y texEnv mode, zw 0) on every scene draw (16 floats), then the
-// path's own: vec4 colorMul, vec4 colorAdd (static world draws, foliage), vec4
-// lightDir, vec4 ambient, vec4 directed (VK_VERTS_DIFFUSE/SKIN/MD3 draws), then
-// vec4 frame interpolation (VK_VERTS_MD3), vec4 color, fogS, fogT, fogEye
-// (foliage fog), vec4 blend1 (two-stage), vec4 soft0, soft1 (soft particles).
-// GPU-skinned/animated draws use alphaTest.y (the texEnv mode, unused there)
-// as their tcGen environment flag and ambient.w as the VK_MESH_* flags.
+// vec4 modelView[3] and vec4 alphaTest (x mode, y texEnv mode) on every draw,
+// then from float 16 the path's own:
+// - static world, foliage: colorMul, colorAdd
+// - diffuse, skin, MD3: lightDir, ambient, directed (MD3: + lerp)
+// - foliage fog: color, fogS, fogT, fogEye
+// - two-stage: blend1, soft particles: soft0, soft1
+// GPU model draws use alphaTest.y as the tcGen environment flag and ambient.w
+// as the VK_MESH_* flags.
 #define VK_SCENE_PUSH_FLOATS      32
 
-// Per-view scene data, descriptor set VK_VIEW_SET of every 3D pipeline layout
-// (the same index everywhere, as the fragment shaders are shared between the
-// layouts; unused set numbers below it are an empty set layout): a dynamic
-// uniform buffer entry per distinct view state
-// (projection, global fog, portal clip plane). A per-frame ring of entries;
-// a new one is written only when the state differs from the recent ones
-// (VK_CurrentViewOffset()), so fog toggled off and on per stage reuses them.
-// std140 layout, mirrored by the shaders' ViewData block (glsl/view_data.glsl).
+// Per-view scene data (std140, glsl/view_data.glsl), set VK_VIEW_SET of every
+// 3D pipeline layout: a ring of entries, one per distinct view state.
 typedef struct
 {
 	float projection[16];    // already in Vulkan clip space (VK_SetProjectionMatrix)
@@ -4847,9 +4840,7 @@ unsigned int VK_CullCommandOffset(int view, int group)
 }
 
 /**
- * @brief Per-view scene data: the descriptor set layout every 3D pipeline
- * layout has at VK_VIEW_SET (and the empty one below it), the per-frame ring of vkViewData_t entries and the one
- * descriptor set that reads it as a dynamic uniform buffer.
+ * @brief Creates the set layouts, buffer and descriptor set of the per-view data.
  */
 static qboolean VK_CreateViewResources(void)
 {
@@ -4949,10 +4940,8 @@ static qboolean VK_CreateViewResources(void)
  * and 2-stage shaders in the generic path). Both reuse
  * vk.uiDescriptorSetLayout (single combined-image-sampler) since every
  * image already gets one such descriptor set from VK_CreateImageTexture.
- * Every 3D layout, these and the skin, static dlight, world and model batch
- * ones, has the view data at set VK_VIEW_SET (VK_CreateViewResources). Also
- * pre-compiles the shader modules shared by every lazily-created pipeline
- * variant.
+ * Also pre-compiles the shader modules shared by every lazily-created
+ * pipeline variant.
  */
 static qboolean VK_CreateScenePipelineLayouts(void)
 {
@@ -6959,12 +6948,8 @@ static void VK_BindPipelineCached(VkPipeline pipeline)
 }
 
 /**
- * @brief Binds descriptor sets 0..count-1 of the frame's command buffer. Every
- * graphics bind of them goes through here, as it also updates the tracked
- * state: the next cached bind binds again, and the view set is bound again
- * if this layout isn't the one it was bound with (such a bind may disturb it,
- * one with the same layout keeps the higher sets). Use it directly for sets
- * with dynamic offsets, VK_BindDescriptorSetsCached() for the others.
+ * @brief Binds descriptor sets 0..count-1 and invalidates the cached binds.
+ * A bind with another layout may disturb the view set.
  */
 static void VK_BindDescriptorSets(VkPipelineLayout layout, uint32_t count, const VkDescriptorSet *sets, uint32_t numOffsets, const uint32_t *offsets)
 {
@@ -7010,8 +6995,7 @@ static void VK_BindDescriptorSetsCached(VkPipelineLayout layout, uint32_t count,
 }
 
 /**
- * @brief Fills a view data entry from the current projection, fog and portal
- * clip state.
+ * @brief Fills a view data entry from the current state.
  */
 static void VK_FillViewData(vkViewData_t *data)
 {
@@ -7037,10 +7021,8 @@ static void VK_FillViewData(vkViewData_t *data)
 }
 
 /**
- * @brief Byte offset of a view data entry with these contents in this frame's
- * region of the view ring: one of the recently written entries, or a new
- * one. When the region is full, the last entry is reused (wrong view data,
- * but nothing in flight is overwritten).
+ * @brief Offset of a view data entry with these contents, a recent or a new
+ * one. A full ring reuses its last entry.
  */
 static uint32_t VK_ViewDataOffset(const vkViewData_t *data)
 {
@@ -7077,8 +7059,7 @@ static uint32_t VK_ViewDataOffset(const vkViewData_t *data)
 }
 
 /**
- * @brief View data entry of the current state (projection, fog, portal clip),
- * written when the state changed since the last call.
+ * @brief Offset of the current state's view data entry.
  */
 static uint32_t VK_CurrentViewOffset(void)
 {
@@ -7094,9 +7075,7 @@ static uint32_t VK_CurrentViewOffset(void)
 }
 
 /**
- * @brief Binds the view data entry at offset as the view set of a 3D pipeline
- * layout, unless it is bound already. Call it after the draw's other
- * descriptor binds.
+ * @brief Binds a view data entry. Call it after the draw's other binds.
  */
 static void VK_BindViewData(VkPipelineLayout layout, uint32_t offset)
 {
@@ -8996,8 +8975,7 @@ static float VK_MultitextureEnvMode(const shaderCommands_t *input)
 }
 
 /**
- * @brief Writes the model-view matrix's first three rows (the fourth is
- * always 0 0 0 1) as the vec4 modelView[3] of the scene push constants.
+ * @brief Writes the first three rows of a model-view matrix.
  */
 static void VK_ModelViewRows(float *dst, const float *m)
 {
@@ -9013,9 +8991,7 @@ static void VK_ModelViewRows(float *dst, const float *m)
 }
 
 /**
- * @brief Fills the 16 push-constant floats shared by every scene draw
- * (model-view rows, alpha test, texenv mode). Projection, fog and the clip
- * plane are in the view data (VK_BindSceneView).
+ * @brief Fills the 16 push-constant floats shared by every scene draw.
  */
 static void VK_FillScenePushConstants(float *pushConstants, unsigned long stateBits, float texEnvMode)
 {
@@ -9184,7 +9160,6 @@ static void VK_FlushModelBatch(void)
 		                       vk.mbKeys[k].header, sizeof(vk.mbKeys[k].header));
 		if (k == 0)
 		{
-			// set 2 (the mesh normal tables) has a dynamic offset
 			VK_BindDescriptorSets(vk.sceneMD3BLPipelineLayout, 3, sets, 1, &vk.meshTablesOffset);
 		}
 		VK_BindArenaBuffers(vk.mbKeys[k].vertexBuffer, vk.mbKeys[k].indexBuffer);
@@ -9720,7 +9695,6 @@ static void VK_Draw3DStatic(shaderCommands_t *input, int numIndexes, VkDescripto
 	{
 		VkDescriptorSet dlSets[3];
 
-		// set 2 has a dynamic offset
 		dlSets[0] = sets[0];
 		dlSets[1] = sets[1];
 		dlSets[2] = vk.boneSet;
@@ -9759,7 +9733,6 @@ static void VK_DrawFoliageInstances(const shaderCommands_t *input, const image_t
 	VkDeviceSize    zero = 0;
 	int             i;
 
-	// sets 1 and 2 have dynamic offsets
 	sets[0]       = (VkDescriptorSet)image->vkDescriptorSet;
 	sets[1]       = vk.boneSet;
 	sets[2]       = vk.boneSet;
@@ -9984,7 +9957,6 @@ static void VK_Draw3DSkinned(shaderCommands_t *input, const image_t *image, unsi
 
 	VK_PushConstantsCached(vk.skinPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
 
-	// sets 1 and 2 have dynamic offsets
 	sets[0]       = descriptorSet;
 	sets[1]       = vk.boneSet;
 	sets[2]       = vk.boneSet;
@@ -10079,7 +10051,6 @@ static void VK_Draw3DMesh(shaderCommands_t *input, const image_t *image, unsigne
 	VK_BindPipelineCached(pipeline);
 	VK_PushConstantsCached(vk.skinPipelineLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, pushConstants, sizeof(pushConstants));
 
-	// sets 1 and 2 have dynamic offsets
 	sets[0]       = descriptorSet;
 	sets[1]       = vk.boneSet;
 	sets[2]       = vk.boneSet;
@@ -10757,9 +10728,8 @@ int VK_StencilBits(void)
 
 /**
  * @brief Uploads raw positions with one constant color and
- * draws them with the given (special) scene pipeline, white texture. Its own
- * view data entry: the given projection, no fog, the portal clip plane only
- * with useClip.
+ * draws them with the given (special) scene pipeline, white texture. No
+ * fog, the portal clip plane only with useClip.
  */
 static void VK_DrawSceneRaw(VkPipeline pipeline, const vec4_t *xyz, int numVertexes, const byte *color,
                             const glIndex_t *indexes, int numIndexes, const float *projection, const float *modelView, qboolean useClip)
@@ -10805,7 +10775,6 @@ static void VK_DrawSceneRaw(VkPipeline pipeline, const vec4_t *xyz, int numVerte
 
 	VK_BindPipelineCached(pipeline);
 
-	// no alpha test, no fog, the portal clip plane only if asked for
 	Com_Memset(pushConstants, 0, sizeof(pushConstants));
 	VK_ModelViewRows(pushConstants, modelView);
 	Com_Memset(&view, 0, sizeof(view));

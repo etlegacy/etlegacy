@@ -42,8 +42,7 @@ set(VK_SHADER_NAMES
 	"tr3d_soft_ms.frag.glsl"
 )
 
-# Files the shaders include (GL_GOOGLE_include_directive), relative to the
-# glsl directory. Not compiled on their own; a change recompiles every shader.
+# Files included by the shaders, not compiled on their own.
 set(VK_SHADER_INCLUDES
 	"view_data.glsl"
 )
