@@ -280,10 +280,10 @@ void SV_CL_NextDemo(void)
 		return;
 	}
 
+	// don't execute here, we are still inside the server frame
 	Cvar_Set("nextdemo", "");
 	Cbuf_AddText(v);
 	Cbuf_AddText("\n");
-	Cbuf_Execute();
 }
 
 /**
@@ -466,6 +466,11 @@ static void SV_CL_DemoStart(char *demo)
 	while (!svcls.firstSnap || !svcl.serverTime)
 	{
 		SV_CL_ReadDemoMessage();
+
+		if (!svclc.demo.playing)
+		{
+			return;
+		}
 	}
 
 	sv.time = svcl.serverTime;
