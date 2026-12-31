@@ -124,7 +124,7 @@ jobs:
     # platforms matrix with the package jobs, and jobs that run but skip all
     # their steps would still hold up every build with idle runners.
     name: ${{ matrix.name }}-mod
-    needs: pre-flight
+    needs: [pre-flight, vk-shaders]
     if: &release needs.pre-flight.outputs.release == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -132,6 +132,7 @@ jobs:
       run:
         shell: ${{ startsWith(matrix.os, 'windows') && 'cmd' || 'bash' }}
     env:
+      VK_SHADER_PREBUILT_DIR: vk-shaders
       CI_ETL_DESCRIBE: ${{ needs.pre-flight.outputs.describe }}
       CI_ETL_TAG: ${{ needs.pre-flight.outputs.tag }}
     strategy:
@@ -185,8 +186,16 @@ jobs:
           brew bundle
           brew install freetype librsvg graphicsmagick imagemagick
 
+      - name: Download the Vulkan shaders
+        if: runner.os == 'Windows'
+        uses: actions/download-artifact@v8
+        with:
+          name: vk-shaders
+          path: vk-shaders
+
+      # Windows builds everything for sign-binaries.
       - name: Build mod
-        run: ${{ matrix.build }} -mod
+        run: ${{ matrix.build }} ${{ runner.os == 'Windows' && '-vk' || '-mod' }}
 
       # lnx64 also provides the pk3 that collects every platform's libraries.
       - uses: actions/upload-artifact@v7
@@ -200,6 +209,24 @@ jobs:
             ${{ matrix.name == 'lnx64' && 'build/legacy/legacy_*.pk3' || '' }}
           if-no-files-found: error
           retention-days: 1
+
+      # Laid out like the build directory, for the package job.
+      - name: Upload Windows binaries for signing
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}-windows-binaries
+          path: |
+            build/etl.exe
+            build/etlded.exe
+            build/renderer_*.dll
+            build/legacy/cgame*.dll
+            build/legacy/ui*.dll
+            build/legacy/qagame*.dll
+            build/legacy/tvgame*.dll
+          if-no-files-found: error
+          # Kept for re-runs of a timed out signing request.
+          retention-days: 3
 
   android-mod:
     needs: pre-flight
@@ -249,8 +276,70 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Release only: sign all Windows binaries in one SignPath request
+  # (misc/signpath/windows-binaries.xml), the mod libraries before the pk3.
+  sign-binaries:
+    needs: [pre-flight, desktop-mods]
+    if: *release
+    runs-on: *ubuntu
+    timeout-minutes: 360
+    env:
+      # Secrets cannot be tested in step conditions directly.
+      SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: win-windows-binaries
+          path: unsigned/win
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: win64-windows-binaries
+          path: unsigned/win64
+
+      - name: Note the missing SignPath token
+        if: env.SIGNPATH != 'true'
+        run: |
+          echo "::warning::No SignPath token available, the Windows binaries and packages stay unsigned."
+          cp -r unsigned signed
+
+      # All later signing steps follow the outcome of this one.
+      - name: Upload binaries for signing
+        id: unsigned
+        if: env.SIGNPATH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-binaries-unsigned
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Sign binaries
+        if: steps.unsigned.outcome == 'success'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: etlegacy
+          # Only published tag releases use the release certificate, dry runs
+          # exercise the same path with the test certificate.
+          signing-policy-slug: &signing-policy ${{ github.ref_type == 'tag' && !inputs.dry && 'release-signing' || 'test-signing' }}
+          artifact-configuration-slug: windows-binaries
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          # Approval is manual, wait just under the job timeout.
+          wait-for-completion-timeout-in-seconds: &signing-wait 21000
+          output-artifact-directory: signed
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-binaries-signed
+          path: signed/
+          if-no-files-found: error
+          retention-days: 3
+
   merge-mods:
-    needs: [pre-flight, desktop-mods, android-mod]
+    needs: [pre-flight, desktop-mods, android-mod, sign-binaries]
     runs-on: *ubuntu
     timeout-minutes: 30
     steps:
@@ -260,8 +349,15 @@ jobs:
           path: platforms
           merge-multiple: true
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-binaries-signed
+          path: signed
+
       - name: Merge mod files
         run: |
+          # The signed Windows mod libraries replace the ones of the mod jobs.
+          cp -f signed/*/legacy/*.dll platforms/
           echo "win_x86 win_x86_64 lnx_x86 lnx_x86_64 macos_x86_64 macos_aarch64 lnx_armv8_64 android_aarch64 android_x86 android_x86_64" > platforms.manifest
           mv platforms/legacy_*.pk3 .
           zip -rvj -MM legacy_*.pk3 platforms.manifest platforms/cgame* platforms/ui* platforms/libcgame* platforms/libui*
@@ -321,7 +417,7 @@ jobs:
     # one of android-package, with or without the "release / " prefix of runs
     # started through ETLBuild.
     name: ${{ matrix.name }}
-    needs: [pre-flight, merge-mods, vk-shaders]
+    needs: [pre-flight, merge-mods, vk-shaders, sign-binaries]
     # Outside of releases the mod phase is skipped and every platform ships its
     # own pk3. Releases can only publish packages with the merged pk3, so they
     # stop when a mod job failed or was cancelled instead of building packages
@@ -342,9 +438,7 @@ jobs:
       VK_SHADER_PREBUILT_DIR: vk-shaders
       CI_ETL_DESCRIBE: ${{ needs.pre-flight.outputs.describe }}
       CI_ETL_TAG: ${{ needs.pre-flight.outputs.tag }}
-      # Secrets cannot be tested in step conditions directly. Forks have no
-      # SignPath token, so their releases stay unsigned instead of failing.
-      SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      # Secrets cannot be tested in step conditions directly.
       # macOS signing needs all five Apple secrets, with any of them missing the
       # release stays unsigned instead of failing at notarization.
       MACOS_SIGN: >-
@@ -374,38 +468,18 @@ jobs:
           name: mod-pk3
           path: build/legacy
 
-      - name: Note the missing SignPath token
-        if: runner.os == 'Windows' && needs.pre-flight.outputs.release == 'true' && env.SIGNPATH != 'true'
-        run: echo ::warning::No SignPath token available, the ${{ matrix.name }} release stays unsigned.
-
-      # All later signing steps follow the outcome of this one.
-      - name: Upload etl.exe for signing
-        id: exe
-        if: runner.os == 'Windows' && needs.pre-flight.outputs.release == 'true' && env.SIGNPATH == 'true'
-        uses: actions/upload-artifact@v7
+      # Releases ship the binaries signed in sign-binaries.
+      - name: Download the signed Windows binaries
+        id: signed
+        if: runner.os == 'Windows' && needs.pre-flight.outputs.release == 'true'
+        uses: actions/download-artifact@v8
         with:
-          name: ${{ matrix.name }}-exe
-          path: build/etl.exe
-          if-no-files-found: error
-          retention-days: 1
+          name: windows-binaries-signed
+          path: signed
 
-      - name: Sign etl.exe
-        if: steps.exe.outcome == 'success'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: etlegacy
-          # Only published tag releases use the release certificate, dry runs
-          # exercise the same path with the test certificate.
-          signing-policy-slug: &signing-policy ${{ github.ref_type == 'tag' && !inputs.dry && 'release-signing' || 'test-signing' }}
-          github-artifact-id: ${{ steps.exe.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: signed-exe
-
-      - name: Use signed etl.exe
-        if: steps.exe.outcome == 'success'
-        run: copy /y signed-exe\etl.exe build\etl.exe
+      - name: Use the signed Windows binaries
+        if: steps.signed.outcome == 'success'
+        run: xcopy /s /y signed\${{ matrix.name }}\* build\
 
       # macOS releases are signed with the Developer ID certificate of the
       # project's Apple account and the DMG is notarized, so Gatekeeper lets
@@ -526,29 +600,8 @@ jobs:
             build/etlegacy-*.exe
             build/etlegacy-*.zip
           if-no-files-found: error
-          retention-days: 1
-
-      - name: Sign packages
-        if: steps.exe.outcome == 'success'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: etlegacy
-          signing-policy-slug: *signing-policy
-          github-artifact-id: ${{ steps.packages.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: signed-packages
-
-      - name: Upload signed packages
-        if: steps.exe.outcome == 'success'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.name }}-packages
-          path: signed-packages/
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 1
+          # Kept for re-runs of a timed out signing request.
+          retention-days: ${{ runner.os == 'Windows' && 3 || 1 }}
 
   android-package:
     # Named after its platform like the desktop package jobs.
@@ -605,6 +658,87 @@ jobs:
           name: android-packages
           path: app/build/outputs/apk/*/etlegacy*.apk
           if-no-files-found: error
+          retention-days: 1
+
+  # Release only: sign the Windows installers in one SignPath request
+  # (misc/signpath/windows-packages.xml).
+  sign-packages:
+    needs: [pre-flight, desktop-packages]
+    if: >-
+      ${{ !cancelled() && needs.pre-flight.outputs.release == 'true' &&
+      needs.desktop-packages.result == 'success' }}
+    runs-on: *ubuntu
+    timeout-minutes: 360
+    env:
+      SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+    steps:
+      - uses: actions/download-artifact@v8
+        if: env.SIGNPATH == 'true'
+        with:
+          name: win-packages
+          path: packages/win
+
+      - uses: actions/download-artifact@v8
+        if: env.SIGNPATH == 'true'
+        with:
+          name: win64-packages
+          path: packages/win64
+
+      - name: Collect the installers
+        if: env.SIGNPATH == 'true'
+        run: |
+          mkdir -p unsigned/win unsigned/win64
+          cp packages/win/etlegacy-*.exe unsigned/win/
+          cp packages/win64/etlegacy-*.exe unsigned/win64/
+
+      - name: Upload installers for signing
+        id: unsigned
+        if: env.SIGNPATH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-installers-unsigned
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Sign installers
+        if: steps.unsigned.outcome == 'success'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: etlegacy
+          signing-policy-slug: *signing-policy
+          artifact-configuration-slug: windows-packages
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: *signing-wait
+          output-artifact-directory: signed
+
+      - name: Use the signed installers
+        if: steps.unsigned.outcome == 'success'
+        run: |
+          cp -f signed/win/etlegacy-*.exe packages/win/
+          cp -f signed/win64/etlegacy-*.exe packages/win64/
+
+      - name: Upload signed win packages
+        if: steps.unsigned.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: win-packages
+          path: packages/win/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+      - name: Upload signed win64 packages
+        if: steps.unsigned.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: win64-packages
+          path: packages/win64/
+          if-no-files-found: error
+          overwrite: true
           retention-days: 1
 
   #    _____   _                     _
@@ -692,7 +826,13 @@ jobs:
     # Releases are only published once their packages passed the checks. The
     # package jobs come before the checks, so their artifacts are complete.
     needs:
-      [pre-flight, merge-mods, check-build-artifacts, check-compiler-warnings]
+      [
+        pre-flight,
+        merge-mods,
+        check-build-artifacts,
+        check-compiler-warnings,
+        sign-packages,
+      ]
     # Dry runs build everything a release builds, but only collect the
     # packages into one run artifact instead of publishing them.
     if: needs.pre-flight.outputs.release == 'true'
