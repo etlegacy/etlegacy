@@ -27,14 +27,15 @@ else
     allow_git=true
 fi
 
+# The same version CMake uses (cmake/ETLVersion.cmake) for the package names
 if [[ -z "${CI_ETL_DESCRIBE}" ]]; then
-    ETLEGACY_VERSION=$(git describe --abbrev=7 --tags 2>/dev/null)
+    ETLEGACY_VERSION=$(git describe --abbrev=7 2>/dev/null)
 else
     ETLEGACY_VERSION="${CI_ETL_DESCRIBE}"
 fi
 
 if [[ -z "${CI_ETL_TAG}" ]]; then
-    ETLEGACY_SHORT_VERSION=$(git describe --abbrev=0 --tags 2>/dev/null)
+    ETLEGACY_SHORT_VERSION=$(git describe --abbrev=0 2>/dev/null)
 else
     ETLEGACY_SHORT_VERSION="${CI_ETL_TAG}"
 fi
@@ -863,7 +864,7 @@ set_osx_folder_icon_tooled() {
 create_ready_osx_dmg() {
     # Builds the DMG installer with only the tools macOS ships
     python3 "${_SRC}/misc/macos/make-dmg.py" \
-        --volname "ET Legacy $ETLEGACY_SHORT_VERSION" \
+        --volname "ET Legacy ${dmg_version}" \
         --background osx-dmg-background.jpg --background-2x osx-dmg-background@2x.jpg \
         --icon "${_SRC}/misc/etl.icns" --window 640x400 \
         --item ETLegacy:192,250 --link /Applications:456,250 \
@@ -931,8 +932,22 @@ create_osx_dmg() {
     # strip with the version is never cut off by the window, and with a plate
     # under each icon for its name
     create_osx_dmg_plate
-    magick convert "${_SRC}"/misc/osx-dmg-background.jpg -resize 640x360 -font "${_SRC}"/misc/din1451alt.ttf -pointsize 20 -fill 'rgb(85,85,85)' -draw "text 80,355 '${ETLEGACY_SHORT_VERSION}'" osx-dmg-plate.png -geometry +146+296 -composite osx-dmg-plate.png -geometry +410+296 -composite -background white -gravity north -extent 640x400 osx-dmg-background.jpg
-    magick convert "${_SRC}"/misc/osx-dmg-background.jpg -resize 1280x720 -font "${_SRC}"/misc/din1451alt.ttf -pointsize 40 -fill 'rgb(85,85,85)' -draw "text 165,710 '${ETLEGACY_SHORT_VERSION}'" osx-dmg-plate@2x.png -geometry +292+592 -composite osx-dmg-plate@2x.png -geometry +820+592 -composite -background white -gravity north -extent 1280x800 osx-dmg-background@2x.jpg
+
+    # A release shows its tag. A development build shows its full version in
+    # the window title, and on the background the tag with the commit part
+    # (243-gbb767ee) as a smaller second line under it. Both lines stay above
+    # the bar Finder draws along the bottom of the window.
+    local dmg_version="${ETLEGACY_SHORT_VERSION}"
+    local text=(-pointsize 20 -draw "text 80,355 '${ETLEGACY_SHORT_VERSION}'")
+    local text2x=(-pointsize 40 -draw "text 165,710 '${ETLEGACY_SHORT_VERSION}'")
+    if [ -n "${ETLEGACY_VERSION}" ] && [ "${ETLEGACY_VERSION}" != "${ETLEGACY_SHORT_VERSION}" ]; then
+        local commit="${ETLEGACY_VERSION#"${ETLEGACY_SHORT_VERSION}"-}"
+        dmg_version="${ETLEGACY_VERSION}"
+        text=(-pointsize 17 -draw "text 80,343 '${ETLEGACY_SHORT_VERSION}'" -pointsize 11 -draw "text 81,356 '${commit}'")
+        text2x=(-pointsize 34 -draw "text 165,686 '${ETLEGACY_SHORT_VERSION}'" -pointsize 22 -draw "text 167,712 '${commit}'")
+    fi
+    magick convert "${_SRC}"/misc/osx-dmg-background.jpg -resize 640x360 -font "${_SRC}"/misc/din1451alt.ttf -fill 'rgb(85,85,85)' "${text[@]}" osx-dmg-plate.png -geometry +146+296 -composite osx-dmg-plate.png -geometry +410+296 -composite -background white -gravity north -extent 640x400 osx-dmg-background.jpg
+    magick convert "${_SRC}"/misc/osx-dmg-background.jpg -resize 1280x720 -font "${_SRC}"/misc/din1451alt.ttf -fill 'rgb(85,85,85)' "${text2x[@]}" osx-dmg-plate@2x.png -geometry +292+592 -composite osx-dmg-plate@2x.png -geometry +820+592 -composite -background white -gravity north -extent 1280x800 osx-dmg-background@2x.jpg
 
     set_osx_folder_icon_tooled
     sign_osx_folder
