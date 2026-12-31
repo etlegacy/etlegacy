@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+	Entitlements of the signed macOS client and server (hardened runtime).
+	Mods ship their own cgame/ui/qagame libraries, extracted from their pk3s
+	at runtime and not signed with our certificate (only ad hoc by the
+	linker). Library validation would refuse to load them.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+</dict>
+</plist>
