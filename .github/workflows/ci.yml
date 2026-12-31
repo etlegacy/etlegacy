@@ -332,6 +332,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     # macOS releases also wait for Apple's notarization.
     timeout-minutes: ${{ startsWith(matrix.os, 'macos') && 60 || 30 }}
+    # The Apple signing secrets are kept in this environment, which only tags
+    # and master may use, so workflows on other branches cannot read them.
+    environment: ${{ startsWith(matrix.os, 'macos') && needs.pre-flight.outputs.release == 'true' && 'macos-signing' || '' }}
     defaults:
       run:
         shell: ${{ startsWith(matrix.os, 'windows') && 'cmd' || 'bash' }}
@@ -342,7 +345,11 @@ jobs:
       # Secrets cannot be tested in step conditions directly. Forks have no
       # SignPath token, so their releases stay unsigned instead of failing.
       SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
-      MACOS_SIGN: ${{ secrets.MACOS_CERTIFICATE != '' }}
+      # macOS signing needs all five Apple secrets, with any of them missing the
+      # release stays unsigned instead of failing at notarization.
+      MACOS_SIGN: >-
+        ${{ secrets.MACOS_CERTIFICATE != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' &&
+        secrets.APPLE_API_KEY != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER_ID != '' }}
     strategy:
       fail-fast: false
       matrix: *platforms
@@ -403,6 +410,10 @@ jobs:
       # macOS releases are signed with the Developer ID certificate of the
       # project's Apple account and the DMG is notarized, so Gatekeeper lets
       # players open it. easybuild.sh signs when ETL_MACOS_SIGN_IDENTITY is set.
+      - name: Note the missing Apple signing secrets
+        if: runner.os == 'macOS' && needs.pre-flight.outputs.release == 'true' && env.MACOS_SIGN != 'true'
+        run: echo "::warning::The Apple signing secrets are missing or incomplete, the ${{ matrix.name }} release stays unsigned."
+
       - name: Import the macOS signing certificate
         id: macos-sign
         if: runner.os == 'macOS' && needs.pre-flight.outputs.release == 'true' && env.MACOS_SIGN == 'true'
@@ -412,12 +423,14 @@ jobs:
         run: |
           keychain="$RUNNER_TEMP/signing.keychain-db"
           password=$(uuidgen)
-          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          cert="$RUNNER_TEMP/certificate.p12"
+          trap 'rm -f "$cert"' EXIT
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$cert"
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          rm -f "$RUNNER_TEMP/certificate.p12"
+          # -x: the private key can sign, but never be exported again.
+          security import "$cert" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -x -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           # The certificate's SHA-1 hash, unambiguous where its name might not be
@@ -439,6 +452,7 @@ jobs:
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
           key="$RUNNER_TEMP/notary.p8"
+          trap 'rm -f "$key"' EXIT
           printf '%s\n' "$APPLE_API_KEY" > "$key"
           auth=(--key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
           for dmg in etlegacy-*.dmg; do
@@ -467,7 +481,6 @@ jobs:
             hdiutil detach "$mount" -force > /dev/null
             [ "$status" = 0 ]
           done
-          rm -f "$key"
 
       - name: Remove the macOS signing keychain
         if: always() && steps.macos-sign.outcome != 'skipped' && env.ETL_MACOS_KEYCHAIN != ''
