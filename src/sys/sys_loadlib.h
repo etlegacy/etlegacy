@@ -42,14 +42,16 @@
 #    include <windows.h>
 void *Sys_LoadLibrary(const char *library);
 #    define Sys_UnloadLibrary(h)     FreeLibrary((HMODULE)h)
-#    define Sys_LoadFunction(h, fn)   (void *)GetProcAddress((HMODULE)h, fn)
-#    define Sys_LibraryError()   "unknown"
+void *Sys_LoadFunction(void *handle, const char *name);
+const char *Sys_LibraryError(void);
+qboolean Sys_LibraryBlocked(void);
 #else
 #    include <dlfcn.h>
 #    define Sys_LoadLibrary(f)   dlopen(f, RTLD_NOW)
 #    define Sys_UnloadLibrary(h)     dlclose(h)
 #    define Sys_LoadFunction(h, fn)   dlsym(h, fn)
 #    define Sys_LibraryError()   dlerror()
+#    define Sys_LibraryBlocked()   qfalse
 #endif
 
 #endif // #ifndef INCLUDE_SYS_LOADLIB_H

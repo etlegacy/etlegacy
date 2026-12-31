@@ -748,6 +748,17 @@ void *Sys_LoadDll(const char *name, qboolean useSystemLib)
 	return dllhandle;
 }
 
+static char sys_gameLibraryBlocked[MAX_OSPATH];
+
+/**
+ * @brief Sys_GameLibraryBlocked
+ * @return the system's reason if it blocked the last mod library, otherwise NULL
+ */
+const char *Sys_GameLibraryBlocked(void)
+{
+	return sys_gameLibraryBlocked[0] ? sys_gameLibraryBlocked : NULL;
+}
+
 /**
  * @brief Used by Sys_LoadGameDll to get handle on a mod library
  *
@@ -869,6 +880,10 @@ static void *Sys_TryLibraryLoad(const char *base, const char *gamedir, const cha
 	if (!libHandle)
 	{
 		Com_Printf("failed: %s\n", Sys_LibraryError());
+		if (Sys_LibraryBlocked())
+		{
+			Q_strncpyz(sys_gameLibraryBlocked, Sys_LibraryError(), sizeof(sys_gameLibraryBlocked));
+		}
 		return NULL;
 	}
 
@@ -905,6 +920,7 @@ void *Sys_LoadGameDll(const char *name, qboolean extract,
 
 	etl_assert(name);
 
+	sys_gameLibraryBlocked[0] = '\0';
 	Com_sprintf(fname, sizeof(fname), Sys_GetDLLName("%s"), name);
 
 	// TODO: use fs_searchpaths from files.c
@@ -1001,6 +1017,9 @@ void *Sys_LoadGameDll(const char *name, qboolean extract,
 		Com_Printf("Sys_LoadDll(%s/%s) failed to load library\n", gamedir, name);
 		return NULL;
 	}
+
+	// blocked in one path, but loaded from another
+	sys_gameLibraryBlocked[0] = '\0';
 
 	dllEntry    = (void(QDECL *)(intptr_t(QDECL *)(intptr_t, ...)))Sys_LoadFunction(libHandle, "dllEntry");
 	*entryPoint = (VM_EntryPoint_t)Sys_LoadFunction(libHandle, "vmMain");
