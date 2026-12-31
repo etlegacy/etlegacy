@@ -826,7 +826,13 @@ jobs:
     # Releases are only published once their packages passed the checks. The
     # package jobs come before the checks, so their artifacts are complete.
     needs:
-      [pre-flight, merge-mods, check-build-artifacts, check-compiler-warnings, sign-packages]
+      [
+        pre-flight,
+        merge-mods,
+        check-build-artifacts,
+        check-compiler-warnings,
+        sign-packages,
+      ]
     # Dry runs build everything a release builds, but only collect the
     # packages into one run artifact instead of publishing them.
     if: needs.pre-flight.outputs.release == 'true'
