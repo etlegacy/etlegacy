@@ -2874,7 +2874,12 @@ void ClientBegin(int clientNum)
 			{
 				value = Info_ValueForKey(userinfo, "ip");
 				G_LogPrintf("EnforceMaxLives-IP: %s\n", value);
-				AddMaxLivesBan(value);
+
+				// the listen server host has no address to ban
+				if (strcmp(value, "localhost"))
+				{
+					AddMaxLivesBan(value);
+				}
 			}
 		}
 	}
