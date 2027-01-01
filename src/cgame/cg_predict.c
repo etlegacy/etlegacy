@@ -164,7 +164,7 @@ float CG_ClientHitboxMaxZ(entityState_t *hitEnt, float def)
 		// crouching on the ground
 		(hitEnt->eFlags & EF_CROUCHING && hitEnt->groundEntityNum != ENTITYNUM_NONE)
 		// or is swimming
-		|| (cgs.clientinfo[hitEnt->clientNum].character->animModelInfo->animations[hitEnt->legsAnim & ~ANIM_TOGGLEBIT]->movetype & ((1 << ANIM_MT_SWIM) | (1 << ANIM_MT_SWIMBK)))
+		|| (CG_CharacterForClientinfo(&cgs.clientinfo[hitEnt->clientNum], NULL)->animModelInfo->animations[hitEnt->legsAnim & ~ANIM_TOGGLEBIT]->movetype & ((1 << ANIM_MT_SWIM) | (1 << ANIM_MT_SWIMBK)))
 		)
 	{
 		VectorCopy(cent->pe.headRefEnt.origin, origin);
