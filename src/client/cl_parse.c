@@ -562,9 +562,9 @@ void CL_ParseSnapshot(msg_t *msg)
 	cl.snap      = newSnap;
 	cl.snap.ping = 999;
 	// calculate ping time
-	for (i = 0 ; i < PACKET_BACKUP ; i++)
+	for (i = 0 ; i < OUTPACKET_BACKUP ; i++)
 	{
-		packetNum = (clc.netchan.outgoingSequence - 1 - i) & PACKET_MASK;
+		packetNum = (clc.netchan.outgoingSequence - 1 - i) & OUTPACKET_MASK;
 		if (cl.snap.ps.commandTime >= cl.outPackets[packetNum].p_serverTime)
 		{
 			cl.snap.ping = cls.realtime - cl.outPackets[packetNum].p_realtime;
