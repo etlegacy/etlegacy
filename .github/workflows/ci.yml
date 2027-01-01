@@ -314,8 +314,12 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      # A failed request stops only published tag releases, test-signed runs
+      # continue unsigned.
       - name: Sign binaries
+        id: sign
         if: steps.unsigned.outcome == 'success'
+        continue-on-error: &test-signing ${{ github.ref_type != 'tag' || inputs.dry }}
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -330,6 +334,13 @@ jobs:
           # Approval is manual, wait just under the job timeout.
           wait-for-completion-timeout-in-seconds: &signing-wait 21000
           output-artifact-directory: signed
+
+      - name: Use the unsigned binaries
+        if: steps.sign.outcome == 'failure'
+        run: |
+          echo "::warning::Signing failed, the Windows binaries stay unsigned."
+          rm -rf signed
+          cp -r unsigned signed
 
       - uses: actions/upload-artifact@v7
         with:
@@ -702,7 +713,9 @@ jobs:
           retention-days: 3
 
       - name: Sign installers
+        id: sign
         if: steps.unsigned.outcome == 'success'
+        continue-on-error: *test-signing
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -715,14 +728,18 @@ jobs:
           wait-for-completion-timeout-in-seconds: *signing-wait
           output-artifact-directory: signed
 
+      - name: Keep the unsigned installers
+        if: steps.sign.outcome == 'failure'
+        run: echo "::warning::Signing failed, the Windows installers stay unsigned."
+
       - name: Use the signed installers
-        if: steps.unsigned.outcome == 'success'
+        if: steps.sign.outcome == 'success'
         run: |
           cp -f signed/win/etlegacy-*.exe packages/win/
           cp -f signed/win64/etlegacy-*.exe packages/win64/
 
       - name: Upload signed win packages
-        if: steps.unsigned.outcome == 'success'
+        if: steps.sign.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: win-packages
@@ -732,7 +749,7 @@ jobs:
           retention-days: 1
 
       - name: Upload signed win64 packages
-        if: steps.unsigned.outcome == 'success'
+        if: steps.sign.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: win64-packages
