@@ -110,6 +110,15 @@ typedef struct
 	/// if the pointers are not NULL, timing info will be returned
 	void (*EndFrame)(int *frontEndMsec, int *backEndMsec);
 
+	/// low-latency integration (NVIDIA Reflex / AMD Anti-Lag): AntiLagInput()
+	/// is called right before the client samples input each frame and drives the
+	/// active backend; AntiLagActive() returns qtrue while a backend paces frames
+	/// to com_maxfps itself, so the engine can skip its own pacing sleep. Both
+	/// may be NULL in renderers that don't implement them - clients must check
+	/// before calling.
+	void (*AntiLagInput)(void);
+	qboolean (*AntiLagActive)(void);
+
 
 	int (*MarkFragments)(int numPoints, const vec3_t *points, const vec3_t projection,
 	                     int maxPoints, vec3_t pointBuffer, int maxFragments, markFragment_t *fragmentBuffer);

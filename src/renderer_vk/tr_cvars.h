@@ -86,6 +86,15 @@ extern cvar_t *r_vkFullscreenExclusive;
 #endif
 extern cvar_t *r_softParticles;
 
+extern cvar_t *r_vkAntiLag;
+extern cvar_t *r_vkAntiLagBackend;
+extern cvar_t *r_vkAntiLagStats;
+extern cvar_t *r_vkAntiLagStatsX;
+extern cvar_t *r_vkAntiLagStatsY;
+extern cvar_t *r_vkAntiLagStatsAlpha;
+extern cvar_t *r_vkAntiLagStatsScale;
+extern cvar_t *r_vkAntiLagStatsColor;
+
 extern cvar_t *r_screenshotFormat;
 extern cvar_t *r_screenshotJpegQuality;
 

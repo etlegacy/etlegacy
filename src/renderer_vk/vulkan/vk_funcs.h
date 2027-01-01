@@ -151,4 +151,17 @@
 		X(vkUpdateDescriptorSets) \
 		X(vkWaitForFences)
 
+/// Optional device-level functions, resolved with vkGetDeviceProcAddr.
+/// These come from device extensions that may be missing (Intel GPUs,
+/// old drivers), so callers must check for NULL before use. vkWaitSemaphores
+/// is Vulkan 1.2 core but stays optional here: the renderer tolerates devices
+/// without it, and the host wait after vkLatencySleepNV needs the NULL check.
+#define VK_OPTIONAL_DEVICE_FUNCS(X) \
+		X(vkSetLatencySleepModeNV) \
+		X(vkLatencySleepNV) \
+		X(vkSetLatencyMarkerNV) \
+		X(vkGetLatencyTimingsNV) \
+		X(vkAntiLagUpdateAMD) \
+		X(vkWaitSemaphores)
+
 #endif // VK_FUNCS_H

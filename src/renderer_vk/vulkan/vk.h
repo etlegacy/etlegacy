@@ -86,6 +86,28 @@ void VK_BeginFrame(void);
 void VK_EndFrame(void);
 
 /**
+ * @brief Per-frame anti-lag entry point: advances the monotonic frame ID shared
+ * by all latency markers/attribution structs, then drives the active backend
+ * (Reflex sleep + SIMULATION_START/INPUT_SAMPLE markers, AMD INPUT stage). The
+ * engine calls it right before sampling input; safe when no backend is active.
+ */
+void VK_AntiLagInput(void);
+
+/**
+ * @brief qtrue while r_vkAntiLag == 2 (com_maxfps offloaded to the driver) and a
+ * low-latency backend is usable, so the engine can skip its own frame pacing.
+ */
+qboolean VK_AntiLagIsPacingFPS(void);
+
+/**
+ * @brief r_vkAntiLagStats >= 2 on-screen latency overlay (MangoHud/lagometer
+ * style): translucent box, sliding latency graph coloured by tier and the EMA
+ * value in ms as 7-segment digits, all drawn with plain 2D rectangles. Called
+ * from RE_EndFrame() ahead of the swap command; no-op below mode 2.
+ */
+void VK_DrawAntiLagStatsOverlay(void);
+
+/**
  * @brief qtrue after a lost device or window surface until the queued
  * vid_restart recreates the renderer; nothing is recorded meanwhile.
  */

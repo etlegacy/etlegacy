@@ -4039,6 +4039,20 @@ static void CreateInternalShaders(void)
 	stages[0].stateBits          = GLS_DEFAULT;
 	tr.defaultShader             = FinishShader();
 
+	// solid-white shader for renderer-internal 2D overlays (r_vkAntiLagStats
+	// telemetry): plain rectangles without loading any font; tr.whiteImage is
+	// created by R_InitImages() before R_InitShaders() runs. Vertex colors carry
+	// the RE_SetColor() RGBA modulate, and alpha blending keeps translucent
+	// backgrounds/borders/strokes/digits honest instead of opaque white
+	InitShader("<white>", LIGHTMAP_NONE);
+	stages[0].bundle[0].image[0] = tr.whiteImage;
+	stages[0].active             = qtrue;
+	stages[0].rgbGen             = CGEN_VERTEX;
+	stages[0].alphaGen           = AGEN_VERTEX;
+	stages[0].stateBits          = GLS_DEFAULT | GLS_SRCBLEND_SRC_ALPHA |
+	                               GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA;
+	tr.whiteShader = FinishShader();
+
 	// shadow shader is just a marker
 	Q_strncpyz(shader.name, "<stencil shadow>", sizeof(shader.name));
 	shader.sort     = SS_STENCIL_SHADOW;
