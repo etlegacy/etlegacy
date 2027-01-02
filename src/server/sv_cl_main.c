@@ -257,7 +257,7 @@ void SV_CL_CheckForResend(void)
 
 			Info_SetValueForKey(info, "name", sv_etltv_clientname->string);
 			Info_SetValueForKey(info, "rate", "90000");
-			Info_SetValueForKey(info, "snaps", DEFAULT_SV_FPS_STR);
+			Info_SetValueForKey(info, "snaps", sv_etltv_snaps->string);
 			Info_SetValueForKey(info, "cl_maxpackets", va("%i", SV_CL_MAXPACKETS));
 			Info_SetValueForKey(info, "cg_uinfo", "0 0 40");
 
@@ -1528,30 +1528,18 @@ void SV_CL_RunFrame(void)
 
 	if (sv.time < svcl.serverTime && (svcls.firstSnap || svcls.isDelayed))
 	{
-		if (!svclc.demo.playing || svcl.serverTime - sv.time <= frameMsec)
+		if (svclc.demo.playing && sv.time && svcl.serverTime - sv.time > frameMsec)
 		{
-			svs.time                 += frameMsec;
-			sv.time                   = svcl.serverTime;
-			svcls.lastRunFrameTime    = sv.time;
-			svcls.lastRunFrameSysTime = systime;
-
-			VM_Call(gvm, GAME_RUN_FRAME, sv.time);
-
-			SV_SendClientMessages();
-			return;
+			Com_DPrintf("Dropped frame: sv.time [%d] svcl.serverTime [%d] frameMsec [%d]\n", sv.time, svcl.serverTime, frameMsec);
 		}
 
-		if (sv.time != 0)
-		{
-			Com_Printf("Dropped frame: sv.time [%d] svcl.serverTime [%d] frameMsec [%d]\n", sv.time, svcl.serverTime, frameMsec);
-		}
-
-		svs.time                 += frameMsec;
-		sv.time                  += frameMsec;
+		sv.time                   = svcl.serverTime;
 		svcls.lastRunFrameTime    = sv.time;
 		svcls.lastRunFrameSysTime = systime;
 
 		VM_Call(gvm, GAME_RUN_FRAME, sv.time);
+
+		SV_SendClientMessages();
 	}
 }
 
@@ -1560,7 +1548,7 @@ void SV_CL_RunFrame(void)
  */
 void SV_CL_Frame(int frameMsec)
 {
-	int startTime;
+	int startTime, frametime;
 
 	if (cvar_modifiedFlags & CVAR_SERVERINFO)
 	{
@@ -1616,23 +1604,47 @@ void SV_CL_Frame(int frameMsec)
 	}
 	else if (svclc.demo.fastForwardTime <= sv.time)
 	{
-		// run the game simulation in chunks
-		while (sv.timeResidual >= frameMsec)
-		{
-			sv.timeResidual -= frameMsec;
-			svs.time        += frameMsec;
+		int msec = frameMsec;
 
-			if (svclc.demo.playing && svcl.serverTime <= sv.time)
+		while (1)
+		{
+			// run the demo in snapshot server time delta chunks instead of sv_fps chunks,
+			// so in case of master server sv_fps and tv server snaps mismatch
+			// the demo playback stays smooth
+			if (svclc.demo.playing)
 			{
-				SV_CL_ReadDemoMessage();
+				if (svcl.serverTime <= sv.time)
+				{
+					SV_CL_ReadDemoMessage();
+				}
+
+				frametime = svcl.serverTime - sv.time;
+
+				if (frametime > 0)
+				{
+					msec = frametime;
+				}
 			}
+
+			if (sv.timeResidual < msec)
+			{
+				break;
+			}
+
+			sv.timeResidual -= msec;
+			svs.time        += msec;
 
 			SV_CL_RunFrame();
 		}
 	}
+	// demo is fast forwarding
 	else if (svclc.demo.playing && svcl.serverTime <= sv.time)
 	{
 		SV_CL_ReadDemoMessage();
+		SV_CL_RunFrame();
+
+		// advance svs.time so snapshots keep getting send
+		svs.time += frameMsec;
 	}
 	else
 	{

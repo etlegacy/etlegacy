@@ -125,3 +125,4 @@ cvar_t *sv_etltv_zoneMegs;
 cvar_t *sv_etltv_shownet;
 cvar_t *sv_etltv_queue_ms;
 cvar_t *sv_etltv_netblast;
+cvar_t *sv_etltv_snaps;

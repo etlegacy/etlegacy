@@ -1125,7 +1125,7 @@ void SV_CL_ParseServerMessage(msg_t *msg, int headerBytes)
 
 	SV_CL_ParseBinaryMessage(msg);
 
-	if (svcls.TVServer && !svclc.demo.skipping)
+	if (svcls.TVServer && !svclc.demo.playing)
 	{
 		SV_CL_RunFrame();
 	}

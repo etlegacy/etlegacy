@@ -131,5 +131,6 @@ extern cvar_t *sv_etltv_zoneMegs;
 extern cvar_t *sv_etltv_shownet;
 extern cvar_t *sv_etltv_queue_ms;
 extern cvar_t *sv_etltv_netblast;
+extern cvar_t *sv_etltv_snaps;
 
 #endif  // #ifndef INCLUDE_SV_CVARS_H

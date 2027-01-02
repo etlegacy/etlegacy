@@ -1242,6 +1242,7 @@ void SV_Init(void)
 	sv_etltv_shownet  = Cvar_Get("sv_etltv_shownet", "0", CVAR_ARCHIVE_ND);
 	sv_etltv_queue_ms = Cvar_Get("ettv_queue_ms", "-1", CVAR_ROM);      // ettv_queue_ms for ettv backward compatibility
 	sv_etltv_netblast = Cvar_GetAndDescribe("sv_etltv_netblast", "1", CVAR_ARCHIVE_ND, "Send all message fragments at once.");
+	sv_etltv_snaps    = Cvar_GetAndDescribe("sv_etltv_snaps", DEFAULT_SV_FPS_STR, CVAR_ARCHIVE_ND, "TV server requested snapshots per second.");
 
 #if defined(FEATURE_IRC_SERVER) && defined(DEDICATED)
 	IRC_Init();

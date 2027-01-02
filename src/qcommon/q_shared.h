@@ -541,7 +541,7 @@ typedef float net_float;
 
 // these should never be changed
 #define DEFAULT_SV_FPS     20
-#define DEFAULT_SV_FPS_STR "20"
+#define DEFAULT_SV_FPS_STR XSTRING(DEFAULT_SV_FPS)
 // default server frametime at sv_fps 20, for framerate independent timings
 #define DEFAULT_SV_FRAMETIME (1000 / DEFAULT_SV_FPS)
 
