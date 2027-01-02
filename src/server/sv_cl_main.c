@@ -1548,7 +1548,7 @@ void SV_CL_RunFrame(void)
  */
 void SV_CL_Frame(int frameMsec)
 {
-	int startTime;
+	int startTime, frametime;
 
 	if (cvar_modifiedFlags & CVAR_SERVERINFO)
 	{
@@ -1618,7 +1618,7 @@ void SV_CL_Frame(int frameMsec)
 					SV_CL_ReadDemoMessage();
 				}
 
-				int frametime = svcl.serverTime - sv.time;
+				frametime = svcl.serverTime - sv.time;
 
 				if (frametime > 0)
 				{
